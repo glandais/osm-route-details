@@ -5,6 +5,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    assignees:
+      - glandais
     groups:
       cargo:
         update-types: [minor, patch]
@@ -14,12 +16,16 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    assignees:
+      - glandais
 
   # Actions de .github/workflows
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    assignees:
+      - glandais
     groups:
       actions:
         patterns: ["*"]
