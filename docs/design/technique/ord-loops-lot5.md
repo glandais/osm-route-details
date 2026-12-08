@@ -230,7 +230,8 @@ Sur la suite d'arêtes (appariée pour le réel, rendue pour le généré), pond
 | Mesure | Définition |
 |---|---|
 | `offroad` | part de la longueur où `surface_rd() == Unpaved` (§2.2) |
-| `offroad_sc` | **réel seulement** : part de la longueur des `network_edges` dont `sc == "unpaved"` dans l'export (la définition de `shapes.py`) ; `export.rs` lit aujourd'hui `trv` et `wk`, pas `sc` : à ajouter |
+| `offroad_sc` | **réel seulement** : part non revêtue (`sc == "unpaved"`) de la longueur des `network_edges` de l'export **dont `sc` est écrit**. Corrigé le 8 décembre 2026 : une arête sans `sc` a un revêtement qui change en route (route-details n'écrit `sc` que s'il est le même tout du long), elle n'est plus comptée revêtue comme le faisait `shapes.py` ; le relevé 5a (§3) a été pris avec l'ancien compte |
+| `offroad_sc_mixed` | **réel seulement** : part de la longueur des `network_edges` sans `sc`, que `offroad_sc` ne voit pas |
 | `run_p50_m` | médiane, pondérée par la longueur, des tronçons non revêtus : suites maximales d'arêtes `offroad` consécutives, un trou revêtu de moins de 50 m n'interrompt pas un tronçon |
 | `run1k` | part de la longueur `offroad` prise dans des tronçons d'au moins 1 km (la « chaîne » du plan §6.4) |
 | `switch_10km` | passages revêtu ↔ non revêtu par 10 km |

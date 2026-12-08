@@ -94,8 +94,9 @@ pub struct ParsedEdge {
     pub to_node: i32,
     pub wk: u8,
     pub ow: u8,
-    /// `sc == "unpaved"` dans le document (la définition de `shapes.py`) ; faux si absent.
-    pub sc_unpaved: bool,
+    /// `sc == "unpaved"` dans le document ; `None` si `sc` est absent : le revêtement change le long de l'arête
+    /// (route-details ne l'écrit que s'il est le même tout du long), il n'est pas inconnu.
+    pub sc_unpaved: Option<bool>,
 }
 
 fn f32_of(v: Option<f64>) -> f32 {
@@ -128,7 +129,7 @@ impl Document {
                 to_node: node_of(e.to_node),
                 wk: wk_code(e.wk.as_deref()),
                 ow: ow_code(e.ow.as_deref()),
-                sc_unpaved: e.sc.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("unpaved")),
+                sc_unpaved: e.sc.as_deref().map(|s| s.eq_ignore_ascii_case("unpaved")),
             })
             .collect()
     }
@@ -144,11 +145,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sc_is_read_and_defaults_to_not_unpaved() {
+    fn sc_is_read_and_an_absent_one_is_neither_paved_nor_unpaved() {
         let doc = br#"{"edges":[{"g":"a","trv":10,"sc":"unpaved"},{"g":"b","trv":20,"sc":"paved"},{"g":"c","trv":5}]}"#;
         let edges = parse_document(doc).unwrap();
-        let flags: Vec<bool> = edges.iter().map(|e| e.sc_unpaved).collect();
-        assert_eq!(flags, [true, false, false]);
+        let flags: Vec<Option<bool>> = edges.iter().map(|e| e.sc_unpaved).collect();
+        assert_eq!(flags, [Some(true), Some(false), None]);
     }
 
     #[test]

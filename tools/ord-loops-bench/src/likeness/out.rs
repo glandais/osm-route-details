@@ -69,7 +69,7 @@ pub struct Report {
 
 /// Les mesures comparées, dans l'ordre (§11.5).
 pub type Getter = fn(&Measures) -> Option<f64>;
-pub const MEASURES: [(&str, Getter); 31] = [
+pub const MEASURES: [(&str, Getter); 32] = [
     ("r_over_d", |m| Some(m.r_over_d)),
     ("far_pos", |m| Some(m.far_pos)),
     ("compactness", |m| Some(m.compactness)),
@@ -95,6 +95,7 @@ pub const MEASURES: [(&str, Getter); 31] = [
     // Lot 5, §3.1 : rapportées à part, hors de `S_GRAVEL`.
     ("offroad", |m| Some(m.offroad)),
     ("offroad_sc", |m| m.offroad_sc),
+    ("offroad_sc_mixed", |m| m.offroad_sc_mixed),
     ("run_p50_m", |m| m.run_p50_m),
     ("run1k", |m| m.run1k),
     ("switch_10km", |m| Some(m.switch_10km)),

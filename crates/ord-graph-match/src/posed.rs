@@ -145,7 +145,7 @@ mod tests {
             to_node: -1,
             wk: 2,
             ow: 0,
-            sc_unpaved: false,
+            sc_unpaved: None,
         }
     }
 

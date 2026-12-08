@@ -49,8 +49,12 @@ pub struct Measures {
     pub attr: Option<AttrMasks>,
     /// Lot 5, §3.1 : part de la longueur où `Attrs::surface_rd()` est `Unpaved` (la définition route-details).
     pub offroad: f64,
-    /// Réel seulement : part de la longueur annoncée des `network_edges` dont `sc == "unpaved"` (`shapes.py`).
+    /// Réel seulement : part non revêtue (`sc == "unpaved"`) de la longueur annoncée des `network_edges` dont `sc` est
+    /// écrit. Les arêtes sans `sc` (revêtement mélangé) sont hors du compte, pas comptées revêtues.
     pub offroad_sc: Option<f64>,
+    /// Réel seulement : part de la longueur annoncée sans `sc`, que `offroad_sc` ne voit pas. `offroad` ne se compare
+    /// à `offroad_sc` qu'à cette part près.
+    pub offroad_sc_mixed: Option<f64>,
     /// Médiane, pondérée par la longueur, des tronçons non revêtus ; `None` sans non-revêtu.
     pub run_p50_m: Option<f64>,
     /// Part de la longueur non revêtue prise dans des tronçons d'au moins 1 km ; `None` sans non-revêtu.

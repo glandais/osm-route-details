@@ -1402,7 +1402,8 @@ fn measure_real(
     // Lot 5, §3.1 : le revêtement, les tronçons et les bornes, l'exemption lue sur la surcouche complète de l'équipe.
     let team = measure::TeamRode { overlay, types: TypeIndex::of(overlay) };
     m.add_surface(gf, &l.walk, &l.trace, ride, Some(&team));
-    m.offroad_sc = l.sc_share;
+    m.offroad_sc = l.sc_share.and_then(|s| s.unpaved);
+    m.offroad_sc_mixed = l.sc_share.map(|s| s.mixed);
     (m, codes)
 }
 

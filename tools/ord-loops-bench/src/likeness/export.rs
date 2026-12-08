@@ -31,9 +31,8 @@ pub struct ExportTrack {
     /// `doc::type_code(surface_type)`.
     pub ty: u8,
     pub excluded: bool,
-    /// Part de la longueur annoncée (`trv`, repli `len`) dont `sc == "unpaved"` (la définition de `shapes.py`, lot 5
-    /// §3.1) ; `None` sans longueur.
-    pub sc_share: Option<f64>,
+    /// Revêtement annoncé par les `network_edges` (lot 5 §3.1) ; `None` sans longueur.
+    pub sc_share: Option<ScShare>,
     /// Document lu.
     pub readable: bool,
     /// Dans l'ordre du document.
@@ -89,13 +88,26 @@ struct ParsedRow {
     id_hash: u64,
     ty: u8,
     excluded: bool,
-    sc_share: Option<f64>,
+    sc_share: Option<ScShare>,
     edges: Option<Vec<ParsedEdge>>,
 }
 
-/// Part de la longueur sur `sc == "unpaved"`, pondérée par `trv` (repli `len`, sinon 0).
-pub fn sc_share_of(edges: &[ParsedEdge]) -> Option<f64> {
-    let (mut total, mut unpaved) = (0.0f64, 0.0f64);
+/// Revêtement d'une trace lu sur `sc` de ses `network_edges`, pondéré par `trv` (repli `len`, sinon 0).
+///
+/// Une arête sans `sc` n'est pas une arête sans donnée : route-details n'écrit `sc` que s'il est le même tout du
+/// long de l'arête, et son revêtement se lit alors dans `segments[]`, que l'export n'a pas. La compter revêtue
+/// faisait croire à 8 points d'écart entre le graphe et la typologie des tuiles (Pédalons, registre `API-214`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScShare {
+    /// Part non revêtue de la longueur dont `sc` est écrit ; `None` si aucune arête ne le porte.
+    pub unpaved: Option<f64>,
+    /// Part de la longueur sans `sc` (revêtement mélangé le long de l'arête) : ce que `unpaved` ne voit pas.
+    pub mixed: f64,
+}
+
+/// `None` sans longueur.
+pub fn sc_share_of(edges: &[ParsedEdge]) -> Option<ScShare> {
+    let (mut total, mut classed, mut unpaved) = (0.0f64, 0.0f64, 0.0f64);
     for e in edges {
         let m = f64::from(if !e.trv.is_nan() {
             e.trv
@@ -105,11 +117,17 @@ pub fn sc_share_of(edges: &[ParsedEdge]) -> Option<f64> {
             0.0
         });
         total += m;
-        if e.sc_unpaved {
-            unpaved += m;
+        if let Some(u) = e.sc_unpaved {
+            classed += m;
+            if u {
+                unpaved += m;
+            }
         }
     }
-    (total > 0.0).then(|| unpaved / total)
+    (total > 0.0).then(|| ScShare {
+        unpaved: (classed > 0.0).then(|| unpaved / classed),
+        mixed: (total - classed) / total,
+    })
 }
 
 fn parse_row(cols: &Columns, fields: &[Vec<u8>], wanted: &[u64]) -> Option<ParsedRow> {
@@ -329,8 +347,8 @@ pub struct Loop {
     pub walk: Walk,
     pub trace: Trace,
     pub matched_share: f64,
-    /// `sc == "unpaved"` sur la trace entière (`ExportTrack::sc_share`) : l'`offroad_sc` du réel.
-    pub sc_share: Option<f64>,
+    /// `sc` sur la trace entière (`ExportTrack::sc_share`) : l'`offroad_sc` et l'`offroad_sc_mixed` du réel.
+    pub sc_share: Option<ScShare>,
 }
 
 /// Juge une trace (§11.3) : la boucle retenue (sans rang) ou la cause du refus.
@@ -405,7 +423,7 @@ pub fn retain(
 mod tests {
     use super::*;
 
-    fn edge(trv: f32, len: f32, sc_unpaved: bool) -> ParsedEdge {
+    fn edge(trv: f32, len: f32, sc_unpaved: Option<bool>) -> ParsedEdge {
         ParsedEdge {
             g: String::new(),
             trv,
@@ -424,10 +442,27 @@ mod tests {
 
     #[test]
     fn sc_share_weights_by_trv_and_falls_back_on_len() {
-        let edges = [edge(300.0, 1.0, true), edge(f32::NAN, 100.0, false), edge(600.0, 600.0, false)];
+        let edges = [
+            edge(300.0, 1.0, Some(true)),
+            edge(f32::NAN, 100.0, Some(false)),
+            edge(600.0, 600.0, Some(false)),
+        ];
         let s = sc_share_of(&edges).unwrap();
-        assert!((s - 0.3).abs() < 1e-6, "{s}");
+        assert!((s.unpaved.unwrap() - 0.3).abs() < 1e-6, "{s:?}");
+        assert_eq!(s.mixed, 0.0);
         assert_eq!(sc_share_of(&[]), None);
-        assert_eq!(sc_share_of(&[edge(f32::NAN, f32::NAN, true)]), None);
+        assert_eq!(sc_share_of(&[edge(f32::NAN, f32::NAN, Some(true))]), None);
+    }
+
+    #[test]
+    fn an_edge_without_sc_is_mixed_not_paved() {
+        // 300 m non revêtus, 100 m revêtus, 600 m sans `sc` : 0,75 de ce qui est classé, et non 0,30 du tout.
+        let edges =
+            [edge(300.0, 300.0, Some(true)), edge(100.0, 100.0, Some(false)), edge(600.0, 600.0, None)];
+        let s = sc_share_of(&edges).unwrap();
+        assert!((s.unpaved.unwrap() - 0.75).abs() < 1e-6, "{s:?}");
+        assert!((s.mixed - 0.6).abs() < 1e-6, "{s:?}");
+        let s = sc_share_of(&[edge(50.0, 50.0, None)]).unwrap();
+        assert_eq!((s.unpaved, s.mixed), (None, 1.0));
     }
 }
