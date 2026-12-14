@@ -8,6 +8,10 @@ updates:
     assignees:
       - glandais
     groups:
+      # `metrics` et son exporteur montent ensemble : séparés, deux versions de `metrics`
+      # cohabitent et les macros n'écrivent plus dans l'enregistreur que `/metrics` lit
+      metrics:
+        patterns: ["metrics", "metrics-*"]
       cargo:
         update-types: [minor, patch]
 
