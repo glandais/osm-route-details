@@ -3,7 +3,7 @@
 Ce fichier commence à la version 1.10.0 (lot 4, 3b). Pour les versions antérieures, voir les notes de conception sous
 `docs/design/technique/` (`ord-loops-lot2.md` à `ord-loops-lot6*.md`) et l'historique git.
 
-## Non publié (API 1.18)
+## 1.19.0 (API 1.18)
 
 Objets nommés le long d'un parcours (ledger Pédalons `OPS-84`, côté moteur d'`API-281` et `API-282`) : le backend nomme
 une montée d'après OSM quand l'auteur du GPX n'a posé aucun waypoint à son sommet (« Col du Galibier », « Montée de
