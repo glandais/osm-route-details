@@ -168,7 +168,8 @@ Le contrat OpenAPI est **généré depuis le code** et commité (`contract/opena
 6. enums gelées : les valeurs de `surface.class`, `structure`, `ele_method`, `origin` du terrain sont
    comparées à une liste écrite en dur dans le test ; une valeur retirée ou renommée échoue ;
 7. en CI, `oasdiff breaking` entre le contrat de `develop` et celui de la branche : toute rupture dans
-   `/v1` échoue (doc 02 §6 : ajouter ne casse pas, retirer casse).
+   `/v1` échoue (doc 02 §6 : ajouter ne casse pas, retirer casse). Une valeur ajoutée à une
+   énumération de réponse est donc abaissée en information (`.github/oasdiff-levels.txt`).
 
 ### 2.6 Golden files
 

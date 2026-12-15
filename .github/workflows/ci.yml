@@ -75,8 +75,12 @@ jobs:
             exit 0
           fi
           git show "$base:contract/openapi.json" > /tmp/base-openapi.json
-          go install github.com/oasdiff/oasdiff@latest
-          "$(go env GOPATH)/bin/oasdiff" breaking /tmp/base-openapi.json contract/openapi.json --fail-on ERR
+          # Version figée : les règles d'oasdiff changent d'une version à l'autre.
+          go install github.com/oasdiff/oasdiff@v1.45.0
+          # Une valeur ajoutée à une énumération de réponse (code d'avertissement, raison
+          # d'insertion…) ne casse pas : doc 02 §6, les clients tolèrent les codes inconnus.
+          "$(go env GOPATH)/bin/oasdiff" breaking /tmp/base-openapi.json contract/openapi.json \
+            --fail-on ERR --severity-levels .github/oasdiff-levels.txt
 
   deny:
     runs-on: ubuntu-latest
