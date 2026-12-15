@@ -131,13 +131,13 @@ impl ElementSink for WaySink {
 }
 
 /// Filtre d'appartenance rapide (un bit par hachage d'id) devant la dichotomie des nœuds demandés.
-struct IdFilter {
+pub(crate) struct IdFilter {
     bits: Vec<u64>,
     shift: u32,
 }
 
 impl IdFilter {
-    fn new(ids: &[i64]) -> Self {
+    pub(crate) fn new(ids: &[i64]) -> Self {
         // ~16 bits par id, au plus 2^30 bits.
         let want = (ids.len() as u64).saturating_mul(16).clamp(1 << 10, 1 << 30);
         let nbits = want.next_power_of_two();
@@ -152,7 +152,7 @@ impl IdFilter {
     fn hash(&self, id: i64) -> usize {
         ((id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> self.shift) as usize
     }
-    fn may_contain(&self, id: i64) -> bool {
+    pub(crate) fn may_contain(&self, id: i64) -> bool {
         let h = self.hash(id);
         self.bits[h >> 6] >> (h & 63) & 1 != 0
     }

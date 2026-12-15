@@ -18,11 +18,12 @@ use utoipa::ToSchema;
 
 use crate::config::Config;
 use crate::dto::{
-    AccessV1, EdgeOnewayV1, SamplingModeV1, SectionV1, TrackTypeV1, UnmatchedReasonV1, EDGE_NODE_ID_PREFIX,
-    EDGE_POLYLINE_PRECISION,
+    AccessV1, EdgeOnewayV1, NamedFeatureTypeV1, SamplingModeV1, SectionV1, TrackTypeV1, UnmatchedReasonV1,
+    EDGE_NODE_ID_PREFIX, EDGE_POLYLINE_PRECISION,
 };
 use crate::generator::router::RouterCapabilities;
 use crate::generator::GeneratorCapabilities;
+use crate::named_features::NamedFeatures;
 use crate::problem::ProblemCode;
 use crate::API_VERSION;
 
@@ -57,6 +58,52 @@ pub struct Capabilities {
     /// Routes from A to B (`POST /v1/router/route`, api 1.15), on the generator's graph: `enabled` follows
     /// `generator.enabled`; `use_roads` says whether the request takes the way preference (api 1.16).
     pub router: RouterCapabilities,
+    /// Named passes, saddles and peaks near the route (`options.named_features`, api 1.18).
+    pub named_features: NamedFeaturesCapabilitiesV1,
+}
+
+// Cols, selles et sommets nommés (api 1.18, ledger tribly OPS-84) : un ajout au contrat.
+/// What `options.named_features` returns. `enabled = false` when the deployment has no table of
+/// named features: the option is then accepted, `named_features[]` is absent and the response
+/// carries the warning `named_features_unavailable`.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct NamedFeaturesCapabilitiesV1 {
+    pub enabled: bool,
+    /// `named_features[].type` values (open list), each with its search radius around the route.
+    pub types: Vec<NamedFeatureTypeRadiusV1>,
+    /// Largest `offset_m` of a feature on a way for `on_route`, in metres.
+    pub on_route_m: f64,
+    /// Version of the table (OSM replication date), as in `meta.data_versions.named_features`;
+    /// `null` when `enabled` is `false`.
+    #[schema(required = true)]
+    pub data_version: Option<DataVersion>,
+}
+
+/// A type of named feature and its search radius.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct NamedFeatureTypeRadiusV1 {
+    #[serde(rename = "type")]
+    pub kind: NamedFeatureTypeV1,
+    /// Search radius around the route, in metres: wider for a place, whose point is at the centre
+    /// of the village or resort, often off the road.
+    pub radius_m: f64,
+}
+
+impl NamedFeaturesCapabilitiesV1 {
+    pub fn new(table: Option<&NamedFeatures>) -> Self {
+        Self {
+            enabled: table.is_some(),
+            on_route_m: crate::named_features::ON_ROUTE_M,
+            types: ord_graph::named::NamedKind::ALL
+                .iter()
+                .map(|&k| NamedFeatureTypeRadiusV1 {
+                    kind: crate::named_features::type_v1(k),
+                    radius_m: k.radius_m(),
+                })
+                .collect(),
+            data_version: table.map(|t| t.version().clone()),
+        }
+    }
 }
 
 // Profils de traitement (doc 02 §3.2, api 1.5) : un ajout au contrat.
@@ -275,6 +322,8 @@ pub struct OptionDefaults {
     pub profile: Profile,
     /// `options.edges` (api 1.7).
     pub edges: bool,
+    /// `options.named_features` (api 1.18).
+    pub named_features: bool,
 }
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -406,6 +455,7 @@ impl Capabilities {
         catalog: &StaticCatalog,
         generator: GeneratorCapabilities,
         router: RouterCapabilities,
+        named_features: Option<&NamedFeatures>,
     ) -> Self {
         let l = &config.limits;
         let o = &l.options;
@@ -434,6 +484,7 @@ impl Capabilities {
                 debug: false,
                 profile: Profile::Full,
                 edges: false,
+                named_features: false,
             },
             option_bounds: OptionBounds {
                 step_m: NumberBounds { min: o.step_m_min, max: o.step_m_max, default: o.step_m_default },
@@ -473,6 +524,7 @@ impl Capabilities {
             ),
             generator,
             router,
+            named_features: NamedFeaturesCapabilitiesV1::new(named_features),
         }
     }
 }

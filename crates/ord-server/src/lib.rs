@@ -6,6 +6,7 @@ pub mod capabilities;
 pub mod config;
 pub mod dto;
 pub mod generator;
+pub mod named_features;
 pub mod observability;
 pub mod openapi;
 pub mod problem;
@@ -14,7 +15,7 @@ pub mod validate;
 pub mod wiring;
 
 /// Version du contrat, montée à la main quand il change de façon observable (T01 §9).
-pub const API_VERSION: &str = "1.17";
+pub const API_VERSION: &str = "1.18";
 
 pub use app::{internal_router, router, AppState};
 pub use openapi::{openapi, render_contract};

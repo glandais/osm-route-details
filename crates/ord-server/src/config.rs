@@ -400,6 +400,11 @@ pub struct GeneratorConfig {
     /// globaux du moteur, calculés hors ligne (`ord-graph-build index`). Absent, le service les calcule au démarrage ;
     /// présent mais d'un autre graphe, le générateur est éteint (note `ord-loops-planete.md` §5.3).
     pub index: Option<PathBuf>,
+    /// Table des cols, selles et sommets nommés `.ordn` (`ord-graph-build named`, api 1.18 ; défaut : `graph` avec
+    /// l'extension `.ordn`, à côté du graphe). Commune à toutes les vues ; elle sert `options.named_features` de
+    /// `POST /v1/route-details`, même sans générateur. Absente ou illisible : l'option rend l'avertissement
+    /// `named_features_unavailable`, le reste du service sert.
+    pub named_features: Option<PathBuf>,
     /// Écart toléré entre la part de non-revêtu visée (`offroad_target`) et celle du parcours (lot 5, §8.3) : 0,05 = cinq
     /// points. Publié dans `generator.offroad.tolerance`.
     pub offroad_tolerance: f64,
@@ -436,6 +441,11 @@ impl GeneratorConfig {
         self.index.clone().or_else(|| self.graph.as_ref().map(|g| g.with_extension("ordi")))
     }
 
+    /// La table des cols et sommets nommés : celle de la configuration, sinon le graphe avec l'extension `.ordn`.
+    pub fn named_features_path(&self) -> Option<PathBuf> {
+        self.named_features.clone().or_else(|| self.graph.as_ref().map(|g| g.with_extension("ordn")))
+    }
+
     /// Les fichiers d'attracteurs `[road, gravel]` : ceux de la configuration, sinon ceux déduits des vues
     /// (`x.road.ordv` donne `x.road.orda`, dans le même dossier).
     pub fn attractor_paths(&self) -> [Option<PathBuf>; 2] {
@@ -464,6 +474,7 @@ impl Default for GeneratorConfig {
             view_gravel: None,
             coverage_poly: None,
             index: None,
+            named_features: None,
             overlay_dir: PathBuf::from("/var/cache/osm-route-details/generator"),
             max_concurrent: 2,
             max_queued: 8,
@@ -1113,6 +1124,21 @@ mod tests {
             );
             jail.set_env("ORD_GENERATOR__ATTRACTORS", "oui");
             assert!(Config::load(None).is_err(), "valeur inconnue refusée");
+            Ok(())
+        });
+    }
+
+    /// La table des cols et sommets nommés : à côté du graphe par défaut, ou celle de la configuration (api 1.18).
+    #[test]
+    fn the_named_features_table_defaults_to_the_graph_with_the_ordn_extension() {
+        let mut g = GeneratorConfig::default();
+        assert_eq!(g.named_features_path(), None);
+        g.graph = Some(PathBuf::from("/d/planet-z11.ordg"));
+        assert_eq!(g.named_features_path(), Some(PathBuf::from("/d/planet-z11.ordn")));
+        figment::Jail::expect_with(|jail| {
+            jail.set_env("ORD_GENERATOR__NAMED_FEATURES", "/n/cols.ordn");
+            let c = Config::load(None).map_err(|e| e.to_string())?;
+            assert_eq!(c.generator.named_features_path(), Some(PathBuf::from("/n/cols.ordn")));
             Ok(())
         });
     }

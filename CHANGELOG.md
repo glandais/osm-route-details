@@ -3,6 +3,55 @@
 Ce fichier commence à la version 1.10.0 (lot 4, 3b). Pour les versions antérieures, voir les notes de conception sous
 `docs/design/technique/` (`ord-loops-lot2.md` à `ord-loops-lot6*.md`) et l'historique git.
 
+## Non publié (API 1.18)
+
+Objets nommés le long d'un parcours (ledger Pédalons `OPS-84`, côté moteur d'`API-281` et `API-282`) : le backend nomme
+une montée d'après OSM quand l'auteur du GPX n'a posé aucun waypoint à son sommet (« Col du Galibier », « Montée de
+L'Alpe d'Huez »), et son versant d'après le lieu au pied (« par Luz-Saint-Sauveur »). Un ajout pur au contrat : **sans la
+nouvelle option, les réponses sont celles de 1.18.0**.
+
+### Ajouté
+
+- **`ord-graph-build named --pbf <extrait> [--graph <.ordg>] [--out <.ordn>] [--check]`** : la table des éléments nommés
+  (`name`) : nœuds `mountain_pass=yes`, `natural=saddle` (et l'ancien `natural=col`, rangé en selle), `natural=peak`,
+  `place=town|village|hamlet|locality`, et stations `landuse=winter_sports` (nœud, way ou relation) ou relations
+  `site=piste`, réduites au centre de leurs nœuds. Avec `name:fr` (s'il diffère), `ele` (mètres ; pieds et plages écartés),
+  `wikidata` (`Q…`), le type et l'identifiant OSM. Un élément qui porte plusieurs étiquettes prend le premier type de
+  la liste (un col étiqueté aussi `place=locality` est un col). Chaque nœud est marqué `on_way` quand une way gardée par
+  le graphe vélo le référence. Un seul fichier `.ordn`, **commun à toutes les vues** (pas dans `.orda`) ; avec
+  `--graph`, l'extrait doit être celui du graphe et le fichier va à côté de lui.
+- **`options.named_features: true`** sur `POST /v1/route-details` : `named_features[]`, les objets dans le **rayon de
+  leur type** autour de la trace (300 m pour les cols, selles et sommets ; 1 km pour les lieux et les stations, dont le
+  point est au centre du bourg), un par passage (un aller-retour en rend deux), triés par `d_m` : `type` (`pass`,
+  `saddle`, `peak`, `winter_sports`, `town`, `village`, `hamlet`, `locality` ; liste ouverte), `name`, `name_fr`, `ele`,
+  **`ele_dem`** et `ele_dem_origin`, `osm_type`, `osm_id`, `wikidata`, `lat`, `lon`, `d_m` (échelle de `points[].d_m`),
+  `offset_m`, `on_way` et `on_route` (`on_way` et `offset_m` ≤ 25 m). Version de la table dans
+  `meta.data_versions.named_features` (date de réplication de l'extrait). Aucun appel de plus pour le backend.
+- **`ele_dem`** : l'altitude du terrain au point de l'objet, lue **à la requête** sur le terrain du profil (IGN LiDAR HD
+  en `full` en France, Mapterhorn en `fast`) : la source de `points[].ele`, donc directement comparable au haut d'une
+  montée. C'est le contrôle contre le hameau en contrebas d'un sommet : les nœuds `place` n'ont presque jamais d'`ele`.
+- **Sans table**, l'option est acceptée : `named_features[]` est absent et la réponse porte l'avertissement
+  `named_features_unavailable` (statut inchangé). Une table illisible éteint l'option, jamais le service.
+- **Capacités : `named_features`** : `enabled`, `types[]` (`type`, `radius_m`), `on_route_m` (25), `data_version` ; et
+  `defaults.named_features` (`false`).
+- **Réglage** : `ORD_GENERATOR__NAMED_FEATURES`, la table `.ordn` (défaut : le graphe avec l'extension `.ordn`). Elle sert
+  aussi sans générateur.
+
+### À savoir
+
+- **Licence** : la table complète est une base dérivée ODbL ; elle reste dans le service. Une réponse ne rend que les
+  objets proches d'un parcours de 200 km au plus, comme un résultat de géocodage, sous l'attribution OpenStreetMap déjà
+  servie (`/v1/attribution`).
+- **`ele_dem` n'est pas lu à l'extraction**, contrairement à ce que prévoyait le ledger : pour la planète, il faudrait des
+  millions de tuiles Mapterhorn lues en ligne. À la requête, ce sont les tuiles du parcours, ou presque ; la mesure le dit.
+  Sur GLO-30 (hors des emprises mesurées), c'est un modèle de surface.
+- **`on_route` est géométrique** : le service ne rapproche pas la trace des ways OSM du graphe (les arêtes `edges[]`
+  viennent des tuiles). Le choix d'un nom (seuils, écarts d'altitude, lieu au sommet ou au pied) revient au backend.
+- Une station (way ou relation) est réduite au centre de ses nœuds : un grand domaine peut avoir son centre à plus
+  d'1 km de la route qui y monte.
+- Pas de cols de la BD TOPO de l'IGN : la table ne porte que des objets OSM ; le type est une liste ouverte pour les
+  ajouter.
+
 ## 1.18.0 (API 1.17)
 
 Retouche d'un parcours enregistré par le service, lot 7b du plan Pédalons `2026-11-22-retouche-parcours.md` (§6.3 ; moteur :

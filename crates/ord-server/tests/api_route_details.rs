@@ -402,3 +402,115 @@ async fn surface_detail_splits_segments_and_is_summed() {
     assert_eq!(caps["data"]["surface_detail"], true);
     assert!(caps["enums"]["surface_detail"].as_array().unwrap().contains(&json!("fine_gravel")));
 }
+
+/// Écrit une table `.ordn` : un col sur la trace à 1 km, une selle à ~150 m à l'est à 500 m, un sommet à ~1 km à
+/// l'est (hors de son rayon de 300 m), un village à ~800 m à l'est à 1,5 km (dans son rayon de 1 km).
+fn write_named_table(dir: &std::path::Path) -> std::path::PathBuf {
+    use ord_graph::named::{write_named, NamedFeature, NamedHeader, NamedKind, OsmType};
+    let m_per_deg = 6_371_008.8f64.to_radians();
+    let east = |m: f64| m / (m_per_deg * START.lat.to_radians().cos());
+    let e7 = |v: f64| (v * 1e7).round() as i32;
+    let at = |north: f64, east_m: f64| (e7(START.lat + north / m_per_deg), e7(START.lon + east(east_m)));
+    let feature = |id, (lat, lon), kind, name: &str, on_way, ele_dm| NamedFeature {
+        osm_type: OsmType::Node,
+        id,
+        lat,
+        lon,
+        kind,
+        on_way,
+        ele_dm,
+        name: name.into(),
+        name_fr: None,
+        wikidata: (kind == NamedKind::Pass).then(|| "Q42".to_string()),
+    };
+    let features = vec![
+        feature(11, at(1_000.0, 0.0), NamedKind::Pass, "Col de Test", true, Some(26_420)),
+        feature(12, at(500.0, 150.0), NamedKind::Saddle, "Selle de Test", false, None),
+        feature(13, at(500.0, 1_000.0), NamedKind::Peak, "Pic Lointain", false, Some(30_000)),
+        feature(14, at(1_500.0, 800.0), NamedKind::Village, "Village de Test", false, None),
+    ];
+    let path = dir.join("named.ordn");
+    let header = NamedHeader { replication_timestamp: 1_765_000_000, ..NamedHeader::default() };
+    write_named(&path, &header, &features).expect("écriture de la table");
+    path
+}
+
+#[tokio::test]
+async fn named_features_are_returned_on_request_with_their_distance_and_offset() {
+    let (server, dir) = served(|_, _| None).await;
+    let pts = meridian(START, 2_000.0, 5);
+    let mut config = online_config(&server, dir.path());
+    config.generator.named_features = Some(write_named_table(dir.path()));
+
+    let plain = send(app_with(&config), post_json(&request_body(&pts, None))).await.json();
+    assert!(plain.get("named_features").is_none(), "absent par défaut");
+    assert!(plain["meta"]["data_versions"].get("named_features").is_none());
+
+    let body = request_body(&pts, Some(json!({"named_features": true, "sections": ["summary"]})));
+    let r = send(app_with(&config), post_json(&body)).await.json();
+    let named = r["named_features"].as_array().expect("named_features");
+    assert_eq!(named.len(), 3, "le sommet à 1 km est hors rayon, pas le village : {named:?}");
+    let (saddle, pass, village) = (&named[0], &named[1], &named[2]);
+    assert_eq!(village["type"], "village");
+    assert!((village["offset_m"].as_f64().unwrap() - 800.0).abs() < 1.0, "{village}");
+    // Altitude MNT lue sur le terrain du profil (le plan incliné du faux serveur) : celle de `points[].ele`.
+    let expected = 50.0
+        + 1_000.0 * (village["lat"].as_f64().unwrap() - START.lat)
+        + 500.0 * (village["lon"].as_f64().unwrap() - START.lon);
+    assert!((village["ele_dem"].as_f64().unwrap() - expected).abs() < 0.5, "{village} ≠ {expected}");
+    assert_eq!(village["ele_dem_origin"], "mapterhorn_measured");
+    assert_eq!(saddle["type"], "saddle");
+    assert_eq!(saddle["name"], "Selle de Test");
+    assert!((saddle["d_m"].as_f64().unwrap() - 500.0).abs() < 1.0, "{saddle}");
+    assert!((saddle["offset_m"].as_f64().unwrap() - 150.0).abs() < 1.0, "{saddle}");
+    assert_eq!((saddle["on_way"].as_bool(), saddle["on_route"].as_bool()), (Some(false), Some(false)));
+    assert!(saddle.get("ele").is_none() && saddle.get("wikidata").is_none());
+    assert_eq!(pass["type"], "pass");
+    assert_eq!((&pass["osm_type"], &pass["osm_id"]), (&json!("node"), &json!(11)));
+    assert_eq!(pass["ele"], 2642.0);
+    assert_eq!(pass["wikidata"], "Q42");
+    assert!((pass["d_m"].as_f64().unwrap() - 1_000.0).abs() < 1.0, "{pass}");
+    assert_eq!((pass["on_way"].as_bool(), pass["on_route"].as_bool()), (Some(true), Some(true)));
+    let version = &r["meta"]["data_versions"]["named_features"];
+    assert_eq!(version["source"], "osm-named-features");
+    assert_eq!(version["date"], "2025-12-06T05:46:40Z");
+    let w = r["quality"]["warnings"].as_array().unwrap();
+    assert!(w.iter().all(|w| w["code"] != "named_features_unavailable"), "{w:?}");
+
+    let caps = send(app_with(&config), get("/v1/capabilities")).await.json();
+    assert_eq!(caps["named_features"]["enabled"], true);
+    let radius: Vec<(&str, f64)> = caps["named_features"]["types"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| (t["type"].as_str().unwrap(), t["radius_m"].as_f64().unwrap()))
+        .collect();
+    assert!(radius.contains(&("pass", 300.0)) && radius.contains(&("village", 1_000.0)), "{radius:?}");
+    assert_eq!(caps["named_features"]["data_version"], *version);
+}
+
+#[tokio::test]
+async fn named_features_without_a_table_answer_with_a_warning() {
+    let (server, dir) = served(|_, _| None).await;
+    let pts = meridian(START, 2_000.0, 5);
+    let mut config = online_config(&server, dir.path());
+    config.generator.named_features = None;
+    config.generator.graph = None;
+    let body = request_body(&pts, Some(json!({"named_features": true})));
+    let r = send(app_with(&config), post_json(&body)).await.json();
+    assert_eq!(r["status"], "complete", "{r}");
+    assert!(r.get("named_features").is_none(), "{r}");
+    let w: Vec<&str> =
+        r["quality"]["warnings"].as_array().unwrap().iter().map(|w| w["code"].as_str().unwrap()).collect();
+    assert!(w.contains(&"named_features_unavailable"), "{w:?}");
+    let caps = send(app_with(&config), get("/v1/capabilities")).await.json();
+    assert_eq!(caps["named_features"]["enabled"], false);
+    assert_eq!(caps["named_features"]["data_version"], Value::Null);
+
+    // Une table explicite illisible éteint l'option, jamais le service.
+    let bad = dir.path().join("bad.ordn");
+    std::fs::write(&bad, b"pas une table").unwrap();
+    config.generator.named_features = Some(bad);
+    let r = send(app_with(&config), post_json(&body)).await.json();
+    assert!(r.get("named_features").is_none() && r["status"] == "complete", "{r}");
+}

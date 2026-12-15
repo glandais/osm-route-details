@@ -66,6 +66,7 @@ Toutes les options sont facultatives et ont une valeur par défaut documentée d
 | `accept_partial` | booléen | `false` | Accepte une réponse partielle quand une source est **en panne**, au lieu d'un 503. |
 | `debug` | booléen | `false` | Attributs bruts par segment. **Réservé à un usage interne** : activé par configuration du déploiement, sinon refusé (400). |
 | `edges` | booléen | `false` | Renvoie `edges[]`, les arêtes du graphe des rues parcourues (api 1.7, §4.3 bis), en `full` comme en `fast`, indépendamment de `sections`. Absent ou `false` : réponse inchangée. |
+| `named_features` | booléen | `false` | Renvoie `named_features[]`, les cols, selles, sommets, lieux et stations nommés d'OSM près de la trace (api 1.18, §4.3 ter), indépendamment de `sections`. Absent ou `false` : réponse inchangée. |
 | `profile` | `full` \| `fast` | `full` | Profil de traitement (api 1.5). `full` : comportement complet (IGN LiDAR HD en France, MNS des ponts, heuristiques). `fast` : basse latence pour un usage interactif, détaillé ci-dessous. |
 
 **Profil `fast`** (api 1.5). Pour un client interactif (tracé au clic, aperçu d'un import), qui
@@ -121,6 +122,7 @@ raffine ensuite par un appel `full` :
 | `points[]` | Par défaut, les points d'entrée et les points de rupture insérés (`input_with_breakpoints`) ; un élément par point d'entrée (`input`) ou par pas (`distance`) sur demande. Section `elevation`. |
 | `segments[]` | Tronçons contigus et homogènes qui couvrent **tout** le parcours. Section `typology`. |
 | `edges[]` | Arêtes du graphe des rues parcourues, dans l'ordre de la trace (api 1.7, §4.3 bis). Seulement avec l'option `edges`. |
+| `named_features[]` | Cols, selles, sommets, lieux et stations nommés près de la trace, un par passage, par `d_m` (api 1.18, §4.3 ter). Seulement avec l'option `named_features`. |
 | `summary` | Agrégats du parcours. Section `summary`. |
 | `quality` | Provenance factuelle (dont le terrain lu par tronçon), statut des corrections et avertissements. Toujours présent. |
 | `attribution` | Mentions obligatoires et lien vers `/v1/attribution`. **Toujours présent**, quelles que soient les sections (§4.7). |
@@ -222,6 +224,46 @@ mêmes `data_versions`, donnent le même `id`. D'une mise à jour des tuiles à 
 tant que le nœud OSM ne bouge pas et que la simplification des tuiles le garde ; une rue latérale
 ajoutée coupe une arête en deux. Un client qui fusionne les nœuds à moins de 2 ou 3 m absorbe ces
 cas. Grille, préfixe et précision sont publiés dans `capabilities.data.edges`.
+
+### 4.3 ter `named_features[]` (api 1.18)
+
+Pour nommer une montée sans waypoint de l'auteur à son sommet, et son versant (ledger Pédalons
+`API-281`, `API-282`). Les objets sont les éléments OSM qui portent un `name` : nœuds
+`mountain_pass=yes` (`pass`), `natural=saddle` ou l'ancien `natural=col` (`saddle`), `natural=peak`
+(`peak`), `place=town|village|hamlet|locality` (`town`, `village`, `hamlet`, `locality`), et
+stations `landuse=winter_sports` (nœud, way ou relation) ou relations `site=piste`
+(`winter_sports`), réduites au centre de leurs nœuds. Ils sont lus dans une table construite avec
+le graphe (`ord-graph-build named`, commune à toutes les vues). Un élément qui porte plusieurs de
+ces étiquettes prend le premier type de cette liste.
+
+La réponse rend ceux qui sont dans le **rayon de leur type** autour de la trace
+(`capabilities.named_features.types[].radius_m` : 300 m pour le relief, 1 km pour un lieu ou une
+station, dont le point est au centre du bourg) : **un élément par passage**, c'est-à-dire par suite
+de segments de la trace restés dans ce rayon, réduite à son point le plus proche. Un aller-retour au
+même col en rend deux. Ordre : `d_m`, puis `osm_type` et `osm_id`. `type` est une liste ouverte : un
+client ignore un type qu'il ne connaît pas. Le service ne choisit pas de nom : c'est au client de
+filtrer (type, écart, altitude).
+
+| Champ | Sens |
+|---|---|
+| `type` | Voir ci-dessus ; `mountain_pass=yes` l'emporte sur `natural=saddle` sur un même nœud. |
+| `name`, `name_fr` | `name` tel quel ; `name:fr` seulement s'il en diffère. |
+| `ele` | `ele` d'OSM en mètres (une virgule décimale ou un ` m` final admis) ; absent si manquant ou illisible (pieds, plages). Environ trois cols sur quatre l'ont, presque aucun lieu. |
+| `ele_dem`, `ele_dem_origin` | Altitude du terrain au point de l'objet, lue à la requête sur le terrain du profil (`full` : IGN LiDAR HD en France ; `fast` : Mapterhorn), comme `points[].ele`, et sa source ; absents si rien n'a été lu. Le contrôle contre le hameau en contrebas d'un sommet. |
+| `osm_type`, `osm_id` | `node`, `way` ou `relation`, et l'identifiant OSM. |
+| `wikidata` | Élément Wikidata (`Q…`) s'il est tagué. |
+| `lat`, `lon` | Le nœud, ou le centre des nœuds d'une way ou d'une relation. |
+| `d_m` | Distance le long de la trace du point le plus proche, à l'échelle de `points[].d_m`. |
+| `offset_m` | Distance de l'objet à la trace. |
+| `on_way` | Une way du graphe vélo passe par ce nœud (col posé sur sa route ou son sentier) ; `false` pour un objet dessiné à côté de la voie, hors de toute voie, ou qui n'est pas un nœud. |
+| `on_route` | `on_way` et `offset_m` ≤ `capabilities.named_features.on_route_m` (25 m) : la trace passe très probablement par la voie du col. Le service ne rapproche pas la trace des ways OSM : c'est une règle géométrique. |
+
+Sans table sur le déploiement (`capabilities.named_features.enabled = false`), l'option est
+acceptée, `named_features[]` est absent et `quality.warnings[]` porte `named_features_unavailable`
+(statut inchangé). La version de la table (date de réplication de l'extrait) est dans
+`meta.data_versions.named_features`. **Licence** : la table complète est une base dérivée ODbL et
+n'est jamais rendue en bloc ; seuls des noms ponctuels près d'une trace sortent, comme un résultat
+de géocodage, sous l'attribution OpenStreetMap de `/v1/attribution`.
 
 
 
@@ -483,7 +525,10 @@ l'option `edges` et `edges[]` (§4.3 bis), `segments[].unmatched_reason`, `defau
 non appariées contiguës de raisons différentes ne sont plus fusionnées. Ni `rules_version` ni la
 clé d'idempotence ne changent (l'option fait partie de la requête). `1.8` (2026-11-13) ajoute
 `edges[].tracktype`, `edges[].bicycle` et `edges[].foot` (§4.3 bis), et `enums.tracktype`,
-`enums.access` dans `/v1/capabilities` ; rien d'autre ne change dans la réponse.
+`enums.access` dans `/v1/capabilities` ; rien d'autre ne change dans la réponse. `1.18` ajoute
+l'option `named_features` et `named_features[]` (§4.3 ter), `meta.data_versions.named_features`,
+l'avertissement `named_features_unavailable`, `defaults.named_features` et `named_features` dans
+`/v1/capabilities` ; sans l'option, rien ne change.
 
 Règles d'évolution à l'intérieur de la v1 :
 
