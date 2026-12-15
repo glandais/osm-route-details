@@ -157,7 +157,7 @@ impl DataCatalog for StaticCatalog {
                 _ => used(&[SourceId::Mapterhorn]).then_some(v),
             })
             .collect();
-        DataVersions { typology, elevation }
+        DataVersions { typology, elevation, named_features: None }
     }
 
     fn readiness(&self) -> Readiness {

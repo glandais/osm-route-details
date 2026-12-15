@@ -78,6 +78,9 @@ pub struct RequestOptions {
     pub profile: Profile,
     /// Arêtes du graphe des rues parcourues, `edges[]` (api 1.7).
     pub edges: bool,
+    /// Cols, selles et sommets nommés près du parcours, `named_features[]` (api 1.18). Calculés par le service,
+    /// hors de l'orchestrateur.
+    pub named_features: bool,
 }
 
 impl Default for RequestOptions {
@@ -92,6 +95,7 @@ impl Default for RequestOptions {
             debug: false,
             profile: Profile::Full,
             edges: false,
+            named_features: false,
         }
     }
 }

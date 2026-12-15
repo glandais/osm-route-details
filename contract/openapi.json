@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "version": "1.17"
+    "version": "1.18"
   },
   "paths": {
     "/health/live": {
@@ -1213,7 +1213,8 @@
           "typology_rules",
           "profiles",
           "generator",
-          "router"
+          "router",
+          "named_features"
         ],
         "properties": {
           "api_version": {
@@ -1246,6 +1247,10 @@
           },
           "limits": {
             "$ref": "#/components/schemas/Limits"
+          },
+          "named_features": {
+            "$ref": "#/components/schemas/NamedFeaturesCapabilitiesV1",
+            "description": "Named passes, saddles and peaks near the route (`options.named_features`, api 1.18)."
           },
           "option_bounds": {
             "$ref": "#/components/schemas/OptionBounds"
@@ -1531,6 +1536,17 @@
             "items": {
               "$ref": "#/components/schemas/DataVersion"
             }
+          },
+          "named_features": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DataVersion",
+                "description": "Named passes, saddles and peaks (`named_features[]`, api 1.18); only when they were requested and\navailable."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "typology": {
             "oneOf": [
@@ -3261,6 +3277,177 @@
           "nearest"
         ]
       },
+      "NamedFeatureTypeRadiusV1": {
+        "type": "object",
+        "description": "A type of named feature and its search radius.",
+        "required": [
+          "type",
+          "radius_m"
+        ],
+        "properties": {
+          "radius_m": {
+            "type": "number",
+            "format": "double",
+            "description": "Search radius around the route, in metres: wider for a place, whose point is at the centre\nof the village or resort, often off the road."
+          },
+          "type": {
+            "$ref": "#/components/schemas/NamedFeatureTypeV1"
+          }
+        }
+      },
+      "NamedFeatureTypeV1": {
+        "type": "string",
+        "description": "Type of a named feature, from its OSM tags. Clients must ignore an unknown value: later\nversions may add types.",
+        "enum": [
+          "pass",
+          "saddle",
+          "peak",
+          "winter_sports",
+          "town",
+          "village",
+          "hamlet",
+          "locality"
+        ]
+      },
+      "NamedFeatureV1": {
+        "type": "object",
+        "description": "A named mountain pass, saddle, peak, place or resort (OpenStreetMap, ODbL) near the route. A\nfeature the route approaches twice (out and back, loop) has one entry per passage.",
+        "required": [
+          "type",
+          "name",
+          "osm_type",
+          "osm_id",
+          "lat",
+          "lon",
+          "d_m",
+          "offset_m",
+          "on_way",
+          "on_route"
+        ],
+        "properties": {
+          "d_m": {
+            "type": "number",
+            "format": "double",
+            "description": "Distance along the route of its nearest point, on the scale of `points[].d_m`."
+          },
+          "ele": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "OSM `ele`, in metres; absent when missing or unreadable (feet, ranges)."
+          },
+          "ele_dem": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Elevation read at `lat`/`lon` on the terrain of the request profile (the source of\n`points[].ele`), in metres; absent when no terrain was read there."
+          },
+          "ele_dem_origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerrainOrigin",
+                "description": "Terrain source of `ele_dem`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lat": {
+            "type": "number",
+            "format": "double",
+            "description": "The node, or the centre of the nodes of a way or relation."
+          },
+          "lon": {
+            "type": "number",
+            "format": "double"
+          },
+          "name": {
+            "type": "string",
+            "description": "OSM `name`, as is."
+          },
+          "name_fr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OSM `name:fr`, when it differs from `name`."
+          },
+          "offset_m": {
+            "type": "number",
+            "format": "double",
+            "description": "Distance from the feature to the route, in metres."
+          },
+          "on_route": {
+            "type": "boolean",
+            "description": "`on_way` and within `capabilities.named_features.on_route_m` of the route: the route most\nlikely travels the way through the feature."
+          },
+          "on_way": {
+            "type": "boolean",
+            "description": "The node belongs to a way of the bicycle street graph (a pass mapped on its road or\npath); `false` for a feature drawn beside the way or off any way."
+          },
+          "osm_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "OSM id of the element."
+          },
+          "osm_type": {
+            "$ref": "#/components/schemas/OsmTypeV1"
+          },
+          "type": {
+            "$ref": "#/components/schemas/NamedFeatureTypeV1"
+          },
+          "wikidata": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wikidata item (`Q...`), when tagged."
+          }
+        }
+      },
+      "NamedFeaturesCapabilitiesV1": {
+        "type": "object",
+        "description": "What `options.named_features` returns. `enabled = false` when the deployment has no table of\nnamed features: the option is then accepted, `named_features[]` is absent and the response\ncarries the warning `named_features_unavailable`.",
+        "required": [
+          "enabled",
+          "types",
+          "on_route_m",
+          "data_version"
+        ],
+        "properties": {
+          "data_version": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DataVersion",
+                "description": "Version of the table (OSM replication date), as in `meta.data_versions.named_features`;\n`null` when `enabled` is `false`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "on_route_m": {
+            "type": "number",
+            "format": "double",
+            "description": "Largest `offset_m` of a feature on a way for `on_route`, in metres."
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedFeatureTypeRadiusV1"
+            },
+            "description": "`named_features[].type` values (open list), each with its search radius around the route."
+          }
+        }
+      },
       "NumberBounds": {
         "type": "object",
         "required": [
@@ -3385,7 +3572,8 @@
           "accept_partial",
           "debug",
           "profile",
-          "edges"
+          "edges",
+          "named_features"
         ],
         "properties": {
           "accept_partial": {
@@ -3400,6 +3588,10 @@
           },
           "elevation": {
             "$ref": "#/components/schemas/ElevationDefaults"
+          },
+          "named_features": {
+            "type": "boolean",
+            "description": "`options.named_features` (api 1.18)."
           },
           "profile": {
             "$ref": "#/components/schemas/Profile"
@@ -3452,6 +3644,13 @@
               }
             ]
           },
+          "named_features": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Return `named_features[]`, the named mountain passes, saddles, peaks, places and winter\nsports resorts near the route (api 1.18). Default: `false`. Independent of `sections`; see `capabilities.named_features`."
+          },
           "profile": {
             "oneOf": [
               {
@@ -3491,6 +3690,15 @@
             "description": "Default: `true`."
           }
         }
+      },
+      "OsmTypeV1": {
+        "type": "string",
+        "description": "Type of the OSM element of a named feature.",
+        "enum": [
+          "node",
+          "way",
+          "relation"
+        ]
       },
       "OutputPointV1": {
         "type": "object",
@@ -4155,6 +4363,16 @@
           },
           "meta": {
             "$ref": "#/components/schemas/MetaV1"
+          },
+          "named_features": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/NamedFeatureV1"
+            },
+            "description": "Named mountain passes, saddles, peaks, places and resorts within the radius of their type\n(`capabilities.named_features.types[]`) of the route, one entry per passage, by `d_m`\n(api 1.18); only with `options.named_features`.\nAbsent, with the warning `named_features_unavailable`, when the deployment has no such data."
           },
           "points": {
             "type": [
@@ -5202,7 +5420,8 @@
           "structure_untagged",
           "bicycle_forbidden",
           "elevation_cover_corrected",
-          "elevation_overpass_corrected"
+          "elevation_overpass_corrected",
+          "named_features_unavailable"
         ]
       },
       "WarningV1": {

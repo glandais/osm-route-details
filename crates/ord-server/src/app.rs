@@ -29,6 +29,7 @@ use crate::capabilities::{AttributionDoc, Capabilities};
 use crate::config::{Config, LimitsConfig};
 use crate::dto::{to_dto, RouteDetailsRequestV1, RouteDetailsResponseV1};
 use crate::generator::{self, Generator, TestHooks};
+use crate::named_features::NamedFeatures;
 use crate::problem::{problem_for_status, with_request_id, Problem, ProblemBody};
 use crate::strict_json::{MaxBodyBytes, StrictJson};
 use crate::validate::validate;
@@ -54,6 +55,8 @@ struct Inner {
     attribution: Bytes,
     attribution_text: String,
     generator: Arc<Generator>,
+    /// Cols, selles et sommets nommés (api 1.18) ; `None` sans table.
+    named_features: Option<Arc<NamedFeatures>>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -91,8 +94,14 @@ impl AppState {
         // Sans graphe, ou si un fichier est inutilisable, le générateur est éteint et le reste du service sert.
         let generator = Arc::new(Generator::load(&config.generator, Arc::new(TestHooks::default())));
         generator.spawn_purge();
-        let capabilities =
-            Capabilities::build(config, &catalog, generator.capabilities(), generator.router_capabilities());
+        let named_features = NamedFeatures::load(&config.generator);
+        let capabilities = Capabilities::build(
+            config,
+            &catalog,
+            generator.capabilities(),
+            generator.router_capabilities(),
+            named_features.as_deref(),
+        );
         let attribution = AttributionDoc::build(catalog.as_ref());
         let orchestrator = crate::wiring::orchestrator(config, &startup, Arc::clone(&catalog), wiring)?;
         Ok(Self {
@@ -106,6 +115,7 @@ impl AppState {
                 catalog,
                 orchestrator,
                 generator,
+                named_features,
             }),
         })
     }
@@ -271,6 +281,8 @@ async fn route_details(
     let sections = request.options.sections;
     let profile = request.options.profile;
     let input_points = request.input_len;
+    // Les points ne sont gardés que pour l'option : l'orchestrateur prend la requête.
+    let named_points = request.options.named_features.then(|| request.points.clone());
     let ctx = RequestCtx::new(request_id.clone(), Deadline::after(state.inner.budget));
     // Client parti : ce futur est lâché, l'orchestrateur annule le calcul (T01 §3.3).
     let result = state.inner.orchestrator.run(request, &ctx).await;
@@ -326,8 +338,31 @@ async fn route_details(
             summary!(info);
         }
     }
-    let report = result?;
-    let body = to_dto(&report, sections, profile, &request_id, duration_ms, &state.inner.attribution_text);
+    let mut report = result?;
+    let mut named = None;
+    if let Some(points) = named_points {
+        match &state.inner.named_features {
+            Some(table) => {
+                let mut found = table.along(&points);
+                let sources = state.inner.orchestrator.sources();
+                let terrain = match profile {
+                    ord_domain::request::Profile::Full => sources.terrain.as_ref(),
+                    ord_domain::request::Profile::Fast => sources.fast_terrain.as_ref(),
+                };
+                crate::named_features::with_dem(&mut found, terrain, &ctx).await;
+                named = Some(found);
+                report.versions.data_versions.named_features = Some(table.version().clone());
+            }
+            None => report.warnings.push(ord_domain::report::Warning {
+                code: ord_domain::report::WarningCode::NamedFeaturesUnavailable,
+                message: "named features are not available on this deployment".into(),
+                range: None,
+            }),
+        }
+    }
+    let mut body =
+        to_dto(&report, sections, profile, &request_id, duration_ms, &state.inner.attribution_text);
+    body.named_features = named;
     Ok(Json::<RouteDetailsResponseV1>(body).into_response())
 }
 

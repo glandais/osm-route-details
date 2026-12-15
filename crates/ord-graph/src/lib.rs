@@ -18,6 +18,7 @@ pub mod grid;
 #[cfg(feature = "mmap")]
 #[allow(unsafe_code)]
 pub mod mmap;
+pub mod named;
 pub mod overlay;
 #[cfg(feature = "pbf")]
 pub mod pbf;

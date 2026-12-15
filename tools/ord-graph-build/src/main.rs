@@ -9,6 +9,7 @@ mod build_cmd;
 mod e2e_tests;
 mod index_cmd;
 mod measure;
+mod named_cmd;
 mod util;
 mod views_cmd;
 
@@ -29,6 +30,8 @@ enum Command {
     Views(views_cmd::ViewsArgs),
     /// Écrit les fichiers d'attracteurs (`.orda`) des vues `road` et `gravel` depuis l'extrait du graphe (lot 4d).
     Attractors(attractors_cmd::AttractorsArgs),
+    /// Écrit le fichier des objets nommés (`.ordn` : cols, selles, sommets, lieux, stations) d'un extrait, commun à toutes les vues (OPS-84).
+    Named(named_cmd::NamedArgs),
     /// Écrit le fichier d'index de service (`.ordi`) d'un graphe et de ses vues `road` et `gravel` : ce que le
     /// générateur calculait à chaque démarrage.
     Index(index_cmd::IndexArgs),
@@ -52,6 +55,10 @@ fn main() -> anyhow::Result<()> {
         }
         Command::Attractors(a) => {
             let r = attractors_cmd::run(&a)?;
+            println!("{}", serde_json::to_string_pretty(&r)?);
+        }
+        Command::Named(a) => {
+            let r = named_cmd::run(&a)?;
             println!("{}", serde_json::to_string_pretty(&r)?);
         }
         Command::Measure(a) => {

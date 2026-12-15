@@ -12,7 +12,8 @@ corrections d'ouvrage (tablier MNS, tunnels, ponts qui enjambent la trace), les 
 pour les ouvrages absents d'OSM et les points de rupture (mode par défaut
 `input_with_breakpoints`, aussi `input` et `distance`), avec le D+ cumulé par point ; profil
 `fast` (api 1.5) : Mapterhorn seul, file séparée, pour l'usage interactif ; arêtes du graphe des
-rues parcourues `edges[]` sur option (api 1.7, `tracktype` et accès en 1.8). Autres routes : `/health/live`,
+rues parcourues `edges[]` sur option (api 1.7, `tracktype` et accès en 1.8) ; objets nommés près de la trace `named_features[]` sur option (api 1.18 : cols, selles,
+sommets, lieux et stations d'OSM, table `.ordn` d'`ord-graph-build named`, altitude MNT lue à la requête). Autres routes : `/health/live`,
 `/health/ready`, `/v1/capabilities`, `/v1/attribution` ; erreurs RFC 9457. Workspace `crates/`
 (`ord-domain`, `ord-core`, `ord-adapters`, `ord-data`, `ord-pipeline`, `ord-server`,
 `ord-testkit`) ; image : [`Dockerfile`](Dockerfile). Plan et décisions des incréments :

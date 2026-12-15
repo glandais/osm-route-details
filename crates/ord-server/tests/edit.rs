@@ -119,7 +119,7 @@ fn assert_starts_with_the_original(route: &Value, path: &[(usize, usize)]) {
 async fn capabilities_publish_the_edit_operations_and_bounds() {
     let w = World::new();
     let c = send(w.app.clone(), get("/v1/capabilities")).await.json();
-    assert_eq!(c["api_version"], "1.17");
+    assert_eq!(c["api_version"], ord_server::API_VERSION);
     assert_eq!(
         c["generator"]["edit"],
         json!({"operations": ["resize", "move_end"], "ride_types": ["road", "gravel", "mtb"],

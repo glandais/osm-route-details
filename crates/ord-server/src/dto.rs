@@ -83,6 +83,9 @@ pub struct OptionsV1 {
     /// Return `edges[]`, the street graph edges travelled by the matched route (api 1.7).
     /// Default: `false`. Independent of `sections`.
     pub edges: Option<bool>,
+    /// Return `named_features[]`, the named mountain passes, saddles, peaks, places and winter
+    /// sports resorts near the route (api 1.18). Default: `false`. Independent of `sections`; see `capabilities.named_features`.
+    pub named_features: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -145,6 +148,12 @@ pub struct RouteDetailsResponseV1 {
     /// `options.edges`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edges: Option<Vec<EdgeV1>>,
+    /// Named mountain passes, saddles, peaks, places and resorts within the radius of their type
+    /// (`capabilities.named_features.types[]`) of the route, one entry per passage, by `d_m`
+    /// (api 1.18); only with `options.named_features`.
+    /// Absent, with the warning `named_features_unavailable`, when the deployment has no such data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub named_features: Option<Vec<NamedFeatureV1>>,
     /// Route aggregates (section `summary`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<SummaryV1>,
@@ -952,6 +961,96 @@ pub struct WarningV1 {
     pub to_m: Option<f64>,
 }
 
+// Cols, selles et sommets nommés (api 1.18, ledger tribly OPS-84).
+/// Type of a named feature, from its OSM tags. Clients must ignore an unknown value: later
+/// versions may add types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NamedFeatureTypeV1 {
+    /// `mountain_pass=yes`: a pass, mapped on the way at its high point.
+    Pass,
+    /// `natural=saddle` (or the deprecated `natural=col`): a saddle of the relief, not
+    /// necessarily on a way.
+    Saddle,
+    /// `natural=peak`.
+    Peak,
+    /// `landuse=winter_sports` (node, way or relation) or a `site=piste` relation: a resort,
+    /// placed at the centre of its nodes.
+    WinterSports,
+    /// `place=town`.
+    Town,
+    /// `place=village`.
+    Village,
+    /// `place=hamlet`.
+    Hamlet,
+    /// `place=locality`.
+    Locality,
+}
+
+impl NamedFeatureTypeV1 {
+    pub const ALL: [Self; 8] = [
+        Self::Pass,
+        Self::Saddle,
+        Self::Peak,
+        Self::WinterSports,
+        Self::Town,
+        Self::Village,
+        Self::Hamlet,
+        Self::Locality,
+    ];
+}
+
+/// Type of the OSM element of a named feature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OsmTypeV1 {
+    Node,
+    Way,
+    Relation,
+}
+
+/// A named mountain pass, saddle, peak, place or resort (OpenStreetMap, ODbL) near the route. A
+/// feature the route approaches twice (out and back, loop) has one entry per passage.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NamedFeatureV1 {
+    #[serde(rename = "type")]
+    pub kind: NamedFeatureTypeV1,
+    /// OSM `name`, as is.
+    pub name: String,
+    /// OSM `name:fr`, when it differs from `name`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_fr: Option<String>,
+    /// OSM `ele`, in metres; absent when missing or unreadable (feet, ranges).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ele: Option<f64>,
+    /// Elevation read at `lat`/`lon` on the terrain of the request profile (the source of
+    /// `points[].ele`), in metres; absent when no terrain was read there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ele_dem: Option<f64>,
+    /// Terrain source of `ele_dem`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ele_dem_origin: Option<TerrainOrigin>,
+    pub osm_type: OsmTypeV1,
+    /// OSM id of the element.
+    pub osm_id: i64,
+    /// Wikidata item (`Q...`), when tagged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wikidata: Option<String>,
+    /// The node, or the centre of the nodes of a way or relation.
+    pub lat: f64,
+    pub lon: f64,
+    /// Distance along the route of its nearest point, on the scale of `points[].d_m`.
+    pub d_m: f64,
+    /// Distance from the feature to the route, in metres.
+    pub offset_m: f64,
+    /// The node belongs to a way of the bicycle street graph (a pass mapped on its road or
+    /// path); `false` for a feature drawn beside the way or off any way.
+    pub on_way: bool,
+    /// `on_way` and within `capabilities.named_features.on_route_m` of the route: the route most
+    /// likely travels the way through the feature.
+    pub on_route: bool,
+}
+
 /// Mandatory notice of the configured sources and link to the full list.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AttributionRefV1 {
@@ -1073,6 +1172,7 @@ pub fn to_dto(
         points,
         segments,
         edges,
+        named_features: None,
         summary,
         quality: QualityV1 {
             matched_ratio: report.quality.matched_ratio,

@@ -29,10 +29,12 @@ pub enum WarningCode {
     // V1 (api 1.3) : pont OSM au-dessus de la trace au sol, bosse du MNT (tablier interpolé)
     // remplacée par la droite entre les approches.
     ElevationOverpassCorrected,
+    // api 1.18 : `options.named_features` demandé, mais le service n'a pas de table des cols et sommets.
+    NamedFeaturesUnavailable,
 }
 
 impl WarningCode {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::UnmatchedRange,
         Self::StructureUncorrected,
         Self::StructureSlopeImplausible,
@@ -49,6 +51,7 @@ impl WarningCode {
         Self::BicycleForbidden,
         Self::ElevationCoverCorrected,
         Self::ElevationOverpassCorrected,
+        Self::NamedFeaturesUnavailable,
     ];
 }
 

@@ -41,6 +41,10 @@ pub struct DataVersions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub typology: Option<DataVersion>,
     pub elevation: Vec<DataVersion>,
+    /// Named passes, saddles and peaks (`named_features[]`, api 1.18); only when they were requested and
+    /// available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub named_features: Option<DataVersion>,
 }
 
 /// Les trois versions exposées dans `meta` (doc 02 §6).
