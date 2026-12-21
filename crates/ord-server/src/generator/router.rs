@@ -64,10 +64,14 @@ pub struct RouterCapabilities {
     pub use_roads: bool,
     /// The request takes `avoid_main_roads` (api 1.16). Absent (older services): do not send it.
     pub avoid_main_roads: bool,
+    /// `POST /v1/router/match` (api 1.19): fits a line onto the graph. Absent on a service older than 1.19.0: do not
+    /// call the route then.
+    #[serde(rename = "match")]
+    pub match_line: super::match_line::MatchCapabilities,
 }
 
 impl RouterCapabilities {
-    pub(super) fn new(enabled: bool) -> Self {
+    pub(super) fn new(enabled: bool, match_enabled: bool) -> Self {
         let tune = RouteTune::default();
         Self {
             enabled,
@@ -76,6 +80,7 @@ impl RouterCapabilities {
             snap_m: tune.snap_m,
             use_roads: true,
             avoid_main_roads: true,
+            match_line: super::match_line::MatchCapabilities::new(match_enabled),
         }
     }
 }
@@ -324,7 +329,10 @@ struct Outcome {
 
 impl Ready {
     /// Une place de la file des itinéraires, dans le budget.
-    async fn router_slot(&self, deadline: Instant) -> Result<tokio::sync::OwnedSemaphorePermit, Problem> {
+    pub(super) async fn router_slot(
+        &self,
+        deadline: Instant,
+    ) -> Result<tokio::sync::OwnedSemaphorePermit, Problem> {
         queue_slot(&self.router_slots, &self.router_waiting, self.cfg.router_max_queued, deadline)
             .await
             .map_err(|full| if full { overloaded() } else { timeout() })

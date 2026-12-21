@@ -34,6 +34,15 @@ pub fn node(r: usize, c: usize) -> [f64; 2] {
 
 /// Grille de `n × n` carrefours, rues résidentielles de 300 m.
 pub fn grid(n: usize) -> MemSource {
+    grid_with(n, |_, _, _| &[("highway", "residential")])
+}
+
+/// La grille dont les rues portent les étiquettes que rend `tags(r, c, vertical)` pour la rue qui part du carrefour
+/// `(r, c)` vers l'est (`vertical` faux) ou vers le sud-nord (`vertical` vrai), dans le sens de la maille.
+pub fn grid_with(
+    n: usize,
+    tags: impl Fn(usize, usize, bool) -> &'static [(&'static str, &'static str)],
+) -> MemSource {
     let mut s = MemSource::default();
     let id = |r: usize, c: usize| (r * 100 + c + 1) as i64;
     for r in 0..n {
@@ -47,7 +56,7 @@ pub fn grid(n: usize) -> MemSource {
         for c in 0..n {
             for (dr, dc) in [(0, 1), (1, 0)] {
                 if r + dr < n && c + dc < n {
-                    s.way(way, &[id(r, c), id(r + dr, c + dc)], &[("highway", "residential")]);
+                    s.way(way, &[id(r, c), id(r + dr, c + dc)], tags(r, c, dr == 1));
                     way += 1;
                 }
             }
@@ -70,8 +79,12 @@ pub struct Files {
 
 /// Écrit le graphe (`n × n`), ses vues `road` et `gravel`, et un polygone qui l'entoure à 1 km.
 pub fn write_files(dir: &Path, name: &str, n: usize) -> Files {
-    let mut data =
-        build_graph(&mut grid(n), &BuildOptions { zoom: 11 }, "test", &mut |_| {}).expect("graphe");
+    write_files_of(dir, name, n, grid(n))
+}
+
+/// Comme [`write_files`], pour une grille de `n × n` carrefours donnée (sens uniques, par exemple).
+pub fn write_files_of(dir: &Path, name: &str, n: usize, mut source: MemSource) -> Files {
+    let mut data = build_graph(&mut source, &BuildOptions { zoom: 11 }, "test", &mut |_| {}).expect("graphe");
     let graph = dir.join(format!("{name}.ordg"));
     write(&mut data, &graph);
     let base = GraphFile::open(std::fs::read(&graph).unwrap()).unwrap();

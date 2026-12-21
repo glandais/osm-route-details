@@ -115,9 +115,34 @@ async fn router_leaves_no_coordinate_key_or_team_in_logs_or_metrics() {
         StatusCode::BAD_REQUEST
     );
 
+    // Le recalage d'une ligne : réussite, hors couverture, sans voie, illisible. Les points ont des décimales
+    // reconnaissables (ordre d'un demi-micro-degré : la polyligne les arrondit au micro-degré, les deux sont interdits).
+    let fit = |line: &[[f64; 2]]| {
+        let body = json!({"polyline": ord_graph_match::geo::encode_polyline6(line), "ride_type": "road"});
+        Request::builder()
+            .method(Method::POST)
+            .uri("/v1/router/match")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let (m0, m1, m2) =
+        ([lat + 0.000_003_1, lon + 0.000_004_7], node(6, 10), [lat2 + 0.000_002_3, lon2 + 0.000_001_9]);
+    assert_eq!(send(app.clone(), fit(&[m0, m1, m2])).await.status, StatusCode::OK);
+    // Le sens inverse : passage à contresens possible ou non, la ligne de synthèse est la même.
+    assert_eq!(send(app.clone(), fit(&[m2, m1, m0])).await.status, StatusCode::OK);
+    let far = [[48.5123456, 2.3123456], [48.5133456, 2.3133456]];
+    assert_eq!(send(app.clone(), fit(&far)).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let south = [[node(0, 4)[0] - 0.007_234_5, node(0, 4)[1]], [node(0, 8)[0] - 0.007_234_5, node(0, 8)[1]]];
+    assert_eq!(send(app.clone(), fit(&south)).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(send(app.clone(), fit(&[m0, m0])).await.status, StatusCode::BAD_REQUEST);
+
     let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
     let rendered = metrics.render();
     assert!(logs.contains("route from A to B"), "ligne de synthèse d'un itinéraire");
+    assert!(logs.contains("match a line"), "ligne de synthèse d'un recalage");
+    assert!(rendered.contains("ord_match_requests_total"), "métriques du recalage");
+    assert!(rendered.contains("ord_match_duration_seconds"));
     assert!(rendered.contains("ord_router_requests_total"), "métriques actives");
     assert!(rendered.contains("ord_router_duration_seconds"));
     assert!(rendered.contains("ord_router_routes_total"));
@@ -127,7 +152,25 @@ async fn router_leaves_no_coordinate_key_or_team_in_logs_or_metrics() {
     let creds = Credentials::derive(&decode_key(&k).unwrap(), team);
     let mut forbidden =
         vec![k.clone(), team.to_owned(), "digest-sentinel".to_owned(), creds.ns.clone(), creds.team.clone()];
-    for v in [lat, lon, lat2, lon2, 48.5123456, 2.3123456, lat2 + 0.0723456, node(0, 10)[0] - 0.007_234_5] {
+    for v in [
+        lat,
+        lon,
+        lat2,
+        lon2,
+        48.5123456,
+        2.3123456,
+        lat2 + 0.0723456,
+        node(0, 10)[0] - 0.007_234_5,
+        node(0, 4)[0] - 0.007_234_5,
+        48.5133456,
+        2.3133456,
+        m0[0],
+        m0[1],
+        m1[0],
+        m1[1],
+        m2[0],
+        m2[1],
+    ] {
         number(&mut forbidden, v);
     }
     // Les décimales des réglages, pas leurs préfixes (« 0.14 » pourrait être une durée).

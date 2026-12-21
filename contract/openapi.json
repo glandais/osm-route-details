@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "version": "1.18"
+    "version": "1.19"
   },
   "paths": {
     "/health/live": {
@@ -827,6 +827,108 @@
           },
           "504": {
             "description": "Request budget exceeded (`timeout`), in queue or during computation; never a truncated response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/router/match": {
+      "post": {
+        "tags": [
+          "router"
+        ],
+        "summary": "Fit a line onto the bike graph",
+        "description": "Fits a line, already in the direction it will be ridden, onto the generator's graph for a ride type: the answer is a rideable line in that direction, as close as possible to the one received, and starts and ends facing its ends. One-way streets are avoided by a local detour; where going around costs too much, or no legal path exists, the wrong way is kept and flagged (`on_foot`, `wrong_way`). Stretches with no way under them, or pieces that cannot be joined, are returned as received (`off_network`); a legal path clearly longer or farther than the line is flagged `detour`. There are no team headers. It shares its queue and budget with `/v1/router/route`. Nothing from the request is logged.",
+        "operationId": "postRouterMatch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchRequestV1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Fitted line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchResponseV1"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input (pointer `/polyline`: unreadable, fewer than two distinct points, more than `capabilities.router.match.points_max` points or longer than `length_m_max`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body above 64 KiB",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No point inside the coverage (`out_of_coverage`, `details.coverage = graph`) or no way matched (`generation_failed`, `details.reason = route_not_matched`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Router unavailable (`data_unavailable`, `details.source = graph`) or queue full (`overloaded`); with `Retry-After`",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Budget exceeded (`timeout`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3211,6 +3313,137 @@
           }
         }
       },
+      "MatchCapabilities": {
+        "type": "object",
+        "description": "What the service publishes about matching a line to the graph (`/v1/capabilities`, api 1.19).",
+        "required": [
+          "enabled",
+          "points_max",
+          "length_m_max"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "`POST /v1/router/match` answers; otherwise 503 `data_unavailable`, like the other `/v1/router/*` routes. Needs\nthe generator and its per-cell spatial index."
+          },
+          "length_m_max": {
+            "type": "number",
+            "format": "double",
+            "description": "Length of the polyline at most, in metres: beyond, 400 `invalid_input` (pointer `/polyline`)."
+          },
+          "points_max": {
+            "type": "integer",
+            "description": "Points of the polyline at most: beyond, 400 `invalid_input` (pointer `/polyline`).",
+            "minimum": 0
+          }
+        }
+      },
+      "MatchFlagV1": {
+        "type": "object",
+        "description": "A stretch of the returned line the caller should look at.",
+        "required": [
+          "kind",
+          "from",
+          "to",
+          "length_m"
+        ],
+        "properties": {
+          "added_m": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "`detour`: the length added, in metres; `on_foot`: the detour avoided. Absent otherwise."
+          },
+          "from": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Indices, in the returned `polyline`, of the first and the last point of the stretch (included).",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string",
+            "description": "Open list, handle an unknown value as a warning: `on_foot` (a one-way stretch ridden against its direction\nbecause going around costs too much), `wrong_way` (the same, no legal path at all), `off_network` (no way under the\nline, or pieces that cannot be joined: the stretch is returned as received), `detour` (a legal path clearly longer\nor farther than the line: more than 300 m added, or more than 200 m away)."
+          },
+          "length_m": {
+            "type": "number",
+            "format": "double",
+            "description": "Length of the stretch in the returned line, in metres."
+          },
+          "to": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "MatchRequestV1": {
+        "type": "object",
+        "description": "A line to fit onto the graph, already in the direction it will be ridden.",
+        "required": [
+          "polyline",
+          "ride_type"
+        ],
+        "properties": {
+          "polyline": {
+            "type": "string",
+            "description": "Google polyline, precision 6, at least two distinct points, at most `capabilities.router.match.points_max`\npoints and `length_m_max` metres. Its direction is kept: the returned line follows it."
+          },
+          "ride_type": {
+            "$ref": "#/components/schemas/RideTypeV1"
+          }
+        }
+      },
+      "MatchResponseV1": {
+        "type": "object",
+        "description": "The line fitted onto the graph. Distances are measured on the returned line, in metres.",
+        "required": [
+          "graph_id",
+          "polyline",
+          "distance_m",
+          "offroad_m",
+          "unpaved",
+          "flags"
+        ],
+        "properties": {
+          "distance_m": {
+            "type": "number",
+            "format": "double"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchFlagV1"
+            },
+            "description": "Stretches to look at, sorted by `from`."
+          },
+          "graph_id": {
+            "type": "string"
+          },
+          "offroad_m": {
+            "type": "number",
+            "format": "double",
+            "description": "Length off pavement (surface tag, then `tracktype`, then road class: the rule of `/v1/route-details`); stretches\nreturned as received (`off_network`) count as paved."
+          },
+          "polyline": {
+            "type": "string",
+            "description": "Google polyline, precision 6, that starts and ends facing the ends of the received line."
+          },
+          "unpaved": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              }
+            },
+            "description": "Ranges of polyline point indices ridden off pavement (same rule as `offroad_m`): `[i, j]` covers points `i` to `j`\nincluded."
+          }
+        }
+      },
       "MetaV1": {
         "type": "object",
         "description": "Versions and request identity: equal requests with equal versions give equal responses, apart\nfrom `request_id` and `duration_ms`.",
@@ -4534,7 +4767,8 @@
           "crow_m_max",
           "snap_m",
           "use_roads",
-          "avoid_main_roads"
+          "avoid_main_roads",
+          "match"
         ],
         "properties": {
           "avoid_main_roads": {
@@ -4549,6 +4783,10 @@
           "enabled": {
             "type": "boolean",
             "description": "`POST /v1/router/route` answers; otherwise 503 `data_unavailable`, like the `/v1/generator/*` routes. Follows\n`generator.enabled`; the area covered is `generator.coverage`."
+          },
+          "match": {
+            "$ref": "#/components/schemas/MatchCapabilities",
+            "description": "`POST /v1/router/match` (api 1.19): fits a line onto the graph. Absent on a service older than 1.19.0: do not\ncall the route then."
           },
           "ride_types": {
             "type": "array",

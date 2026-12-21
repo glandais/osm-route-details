@@ -1283,7 +1283,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "ord-adapters"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "flate2",
  "image-webp",
@@ -1293,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "ord-bench"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1318,7 +1318,7 @@ dependencies = [
 
 [[package]]
 name = "ord-core"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "ord-domain",
  "rstar",
@@ -1329,7 +1329,7 @@ dependencies = [
 
 [[package]]
 name = "ord-data"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "ord-domain"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -1360,7 +1360,7 @@ dependencies = [
 
 [[package]]
 name = "ord-graph"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "memmap2 0.9.12",
  "ord-core",
@@ -1378,7 +1378,7 @@ dependencies = [
 
 [[package]]
 name = "ord-graph-build"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1397,7 +1397,7 @@ dependencies = [
 
 [[package]]
 name = "ord-graph-match"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "ord-graph",
  "ord-loops",
@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "ord-graph-overlay"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1431,7 +1431,7 @@ dependencies = [
 
 [[package]]
 name = "ord-loops"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "ord-graph",
  "rustc-hash",
@@ -1440,7 +1440,7 @@ dependencies = [
 
 [[package]]
 name = "ord-loops-bench"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1463,7 +1463,7 @@ dependencies = [
 
 [[package]]
 name = "ord-loops-check"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "ord-graph",
  "ord-loops",
@@ -1472,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "ord-pipeline"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "async-trait",
  "metrics",
@@ -1484,7 +1484,7 @@ dependencies = [
 
 [[package]]
 name = "ord-server"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1526,7 +1526,7 @@ dependencies = [
 
 [[package]]
 name = "ord-testkit"
-version = "1.19.0"
+version = "1.20.0"
 dependencies = [
  "async-trait",
  "axum",

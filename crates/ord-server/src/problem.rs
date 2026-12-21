@@ -220,7 +220,8 @@ pub enum GenerationReason {
     ChangeTooLarge,
     /// Edit only: a point of the saved route lies outside the covered polygon.
     RouteOffCoverage,
-    /// Edit only: none of the `network_edges` could be matched to the graph, so the route cannot be edited.
+    /// Edit: none of the `network_edges` could be matched to the graph, so the route cannot be edited. Match (api 1.19):
+    /// no way of the graph lies along the line.
     RouteNotMatched,
     /// Edit only: the matched edges come in an order the saved route does not follow (about 5 percent of recorded
     /// tracks): the route cannot be edited, generate a new one.

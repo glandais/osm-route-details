@@ -28,6 +28,7 @@ pub mod cursor;
 mod deposit;
 pub mod edit;
 mod generate;
+pub mod match_line;
 mod profile;
 pub mod router;
 pub mod routes;
@@ -767,7 +768,10 @@ impl Generator {
 
     /// Ce que `/v1/capabilities` publie des itinéraires de A à B (`router`) : servis quand le générateur l'est.
     pub fn router_capabilities(&self) -> router::RouterCapabilities {
-        router::RouterCapabilities::new(self.ready().is_some())
+        router::RouterCapabilities::new(
+            self.ready().is_some(),
+            self.ready().is_some_and(|r| r.cell_wide.is_some()),
+        )
     }
 
     pub fn capabilities(&self) -> GeneratorCapabilities {

@@ -235,7 +235,8 @@ async fn capabilities_publish_the_router_next_to_the_generator() {
     assert_eq!(
         c["router"],
         json!({"enabled": true, "ride_types": ["road", "gravel", "mtb"], "crow_m_max": 100000.0, "snap_m": 500.0,
-            "use_roads": true, "avoid_main_roads": true})
+            "use_roads": true, "avoid_main_roads": true,
+            "match": {"enabled": true, "points_max": 10_000, "length_m_max": 400_000.0}})
     );
     assert_eq!(c["generator"]["enabled"], true);
     // La raison `no_route` est au contrat.

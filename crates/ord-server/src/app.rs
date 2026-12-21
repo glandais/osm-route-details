@@ -148,6 +148,7 @@ pub fn public_routes() -> Vec<(&'static str, Method, MethodRouter<AppState>)> {
         ("/v1/generator/routes", Method::POST, post(generator::routes::post_routes)),
         ("/v1/generator/routes/edit", Method::POST, post(generator::edit::post_edit)),
         ("/v1/router/route", Method::POST, post(generator::router::post_route)),
+        ("/v1/router/match", Method::POST, post(generator::match_line::post_match)),
         ("/v1/attribution", Method::GET, get(attribution)),
         ("/health/live", Method::GET, get(health_live)),
         ("/health/ready", Method::GET, get(health_ready)),

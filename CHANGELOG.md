@@ -3,6 +3,25 @@
 Ce fichier commence à la version 1.10.0 (lot 4, 3b). Pour les versions antérieures, voir les notes de conception sous
 `docs/design/technique/` (`ord-loops-lot2.md` à `ord-loops-lot6*.md`) et l'historique git.
 
+## 1.20.0 (API 1.19)
+
+Recalage d'une ligne sur le graphe (ledger Pédalons `API-317`, note `docs/design/technique/ord-match-lot1.md`) : « Inverser » et
+« Aller-retour » du planificateur envoient la ligne **déjà dans le sens voulu** et reçoivent une ligne roulable dans ce sens,
+au plus près de la ligne reçue. Un ajout pur au contrat : **les routes existantes répondent comme en 1.19.0**.
+
+- `POST /v1/router/match` : `polyline` (précision 6) et `ride_type` ; réponse `graph_id`, `polyline`, `distance_m`,
+  `offroad_m`, `unpaved` et `flags[]` (`on_foot`, `wrong_way`, `off_network`, `detour`, liste ouverte), chacun avec `from`,
+  `to`, `length_m` et, pour `detour` et `on_foot`, `added_m`. Pas d'en-têtes d'équipe, pas de curseur ; champ inconnu refusé.
+- Erreurs : 400 `invalid_input` (pointeur `/polyline` : illisible, moins de deux points distincts, plus de 10 000 points ou
+  de 400 km), 413 (corps de plus de 64 Kio), 422 `out_of_coverage` (aucun point dans la couverture) ou `generation_failed`
+  de raison `route_not_matched` (aucune arête appariée), 503 et 504 comme `/v1/router/route`.
+- **Même file et même budget** que `/v1/router/route` (`router_max_concurrent`, `router_max_queued`, `router_budget_ms`).
+  L'index par cellule est celui des retouches (`edit_index_cache_mb`) ; sans lui, la route répond 503.
+- `capabilities.router.match` : `enabled`, `points_max`, `length_m_max`. Absent d'un service plus ancien : ne pas appeler la route.
+- Métriques `ord_match_duration_seconds`, `ord_match_requests_total` et `ord_match_flags_total` ; une ligne de journal par
+  requête (type, bande de longueur, issue, durée, drapeaux par sorte), jamais une coordonnée ni une polyligne.
+- Le moteur est `ord_graph_match::fit` (Viterbi sans sens, raccords, contournement des sens interdits).
+
 ## 1.19.0 (API 1.18)
 
 Objets nommés le long d'un parcours (ledger Pédalons `OPS-84`, côté moteur d'`API-281` et `API-282`) : le backend nomme
