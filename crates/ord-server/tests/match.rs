@@ -144,6 +144,25 @@ async fn a_one_way_street_ridden_the_wrong_way_is_gone_around_and_flagged() {
 }
 
 #[tokio::test]
+async fn an_out_and_back_line_is_fitted_whole_not_refused_or_cut() {
+    let w = World::new();
+    // « Aller-retour » du planificateur : dix rues vers l'est, puis la même ligne en sens inverse.
+    let mut line = along_row(10, 4, 14);
+    line.extend(along_row(10, 14, 4).into_iter().skip(1));
+    let v = assert_fit(&w.fit(&body_of(&line)).await);
+    let d = v["distance_m"].as_f64().unwrap();
+    assert!((d - 6_000.0).abs() < 15.0, "{d}");
+    assert_eq!(v["flags"], json!([]));
+    // Un demi-tour au milieu d'une rue de 300 m : l'aller-retour n'est ni allongé jusqu'au carrefour ni supprimé.
+    let mid = off(node(10, 4), 0.0, 150.0);
+    let short = [node(10, 4), mid, node(10, 4)];
+    let v = assert_fit(&w.fit(&body_of(&short)).await);
+    let d = v["distance_m"].as_f64().unwrap();
+    assert!((d - 300.0).abs() < 5.0, "{d}");
+    assert_eq!(v["flags"], json!([]));
+}
+
+#[tokio::test]
 async fn a_line_without_a_way_under_it_is_not_matched() {
     let w = World::new();
     // 800 m au sud de la grille : dans le polygone (1 km), loin de toute voie.

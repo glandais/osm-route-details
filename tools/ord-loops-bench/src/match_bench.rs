@@ -37,6 +37,9 @@ pub struct MatchPlayArgs {
     /// Témoin : la ligne est jouée dans son sens d'origine (par défaut, inversée).
     #[arg(long)]
     pub forward: bool,
+    /// Aller-retour : la ligne jouée est suivie de son inverse (ce que le planificateur envoie pour « Aller-retour »).
+    #[arg(long)]
+    pub round_trip: bool,
     /// Titre du rapport.
     #[arg(long, default_value = "match-play")]
     pub label: String,
@@ -47,6 +50,8 @@ pub struct MatchPlayArgs {
 
 /// Rayons de la mesure d'éloignement, m.
 const RADII: [f64; 4] = [20.0, 50.0, 200.0, 500.0];
+/// Un point reçu loin du résultat est « expliqué » s'il est à cela d'un passage signalé, m (aller-retour).
+const FLAG_NEAR_M: f64 = 200.0;
 /// Un point rendu est « sur une voie » s'il est à cela d'une arête, m (contrôle du sens, indépendant du cœur).
 const ON_EDGE_M: f64 = 2.0;
 
@@ -66,6 +71,8 @@ struct Obs {
     fo: [f64; 4],
     bo: [f64; 4],
     ms: f64,
+    /// Part de la ligne reçue à plus de 50 m du résultat et à plus de 200 m de tout passage signalé (aller-retour).
+    lost: f64,
     /// Longueur par sorte de drapeau (ordre de `KINDS`) ; nombre de drapeaux.
     flag_m: [f64; 4],
     flag_n: [usize; 4],
@@ -145,6 +152,30 @@ fn far(a: &[P2], b: &[P2]) -> [f64; 4] {
         out[k] = if n > 0.0 { m / n } else { 0.0 };
     }
     out
+}
+
+/// Part de `a` (échantillonné tous les 10 m) à plus de `r` m de `b` **et** à plus de [`FLAG_NEAR_M`] de tout passage
+/// signalé `flagged` : un morceau de la ligne reçue que le résultat ne suit pas et qu'aucun drapeau n'explique.
+fn lost(a: &[P2], b: &[P2], flagged: &[Vec<P2>], r: f64) -> f64 {
+    let c = |p: P2| ((p[0] / r).floor() as i64, (p[1] / r).floor() as i64);
+    let mut g: HashMap<(i64, i64), Vec<P2>> = HashMap::new();
+    densify(b, 5.0, |p| g.entry(c(p)).or_default().push(p));
+    let (mut n, mut m) = (0.0, 0.0);
+    densify(a, 10.0, |p| {
+        let (x, y) = c(p);
+        n += 1.0;
+        let near = (-1..=1).any(|i| {
+            (-1..=1).any(|j| g.get(&(x + i, y + j)).is_some_and(|v| v.iter().any(|w| dist(*w, p) <= r)))
+        });
+        if !near && flagged.iter().all(|f| ord_graph_match::geo::dist_to_polyline(p, f) > FLAG_NEAR_M) {
+            m += 1.0;
+        }
+    });
+    if n > 0.0 {
+        m / n
+    } else {
+        0.0
+    }
 }
 
 /// Le segment `a → b` est-il rendu à contresens ? `None` : aucune voie à moins de [`ON_EDGE_M`] du milieu.
@@ -247,6 +278,10 @@ pub fn run(a: &MatchPlayArgs) -> Result<()> {
                     line.reverse();
                 }
                 line.dedup();
+                if a.round_trip {
+                    let back: Vec<P2> = line.iter().rev().skip(1).copied().collect();
+                    line.extend(back);
+                }
                 let mut o = Obs { l: line.windows(2).map(|w| haversine(w[0], w[1])).sum(), ..Obs::default() };
                 let fr = Frame::new(line[0][0], line[0][1]);
                 let xy: Vec<P2> = line.iter().map(|p| fr.xy(p[0], p[1])).collect();
@@ -328,6 +363,17 @@ pub fn run(a: &MatchPlayArgs) -> Result<()> {
                 let res: Vec<P2> = f.points.iter().map(|p| fr.xy(p.0, p.1)).collect();
                 o.fo = far(&xy, &res);
                 o.bo = far(&res, &xy);
+                if a.round_trip {
+                    let spans: Vec<Vec<P2>> = f
+                        .flags
+                        .iter()
+                        .filter(|fl| {
+                            fl.kind != FlagKind::OffNetwork && fl.from <= fl.to && (fl.to as usize) < n
+                        })
+                        .map(|fl| res[fl.from as usize..=fl.to as usize].to_vec())
+                        .collect();
+                    o.lost = lost(&xy, &res, &spans, 50.0);
+                }
                 o
             })
             .collect()
@@ -346,7 +392,8 @@ fn report(a: &MatchPlayArgs, obs: &[Obs], wall: f64) {
     let mut dl: Vec<f64> = ok.iter().map(|o| 100.0 * (o.out / o.l - 1.0)).collect();
     let mut ms: Vec<f64> = obs.iter().map(|o| o.ms).collect();
     let pct = |x: f64| format!("{x:.3} %");
-    println!("# {} ({})\n", a.label, if a.forward { "sens d'origine" } else { "inversé" });
+    let way = if a.forward { "sens d'origine" } else { "inversé" };
+    println!("# {} ({}{})\n", a.label, way, if a.round_trip { ", aller-retour" } else { "" });
     println!(
         "- Échantillon : une trace sur {}, reste {} ; {} lignes entières dans la région, {:.0} km reçus.",
         a.every,
@@ -402,6 +449,13 @@ fn report(a: &MatchPlayArgs, obs: &[Obs], wall: f64) {
     }
     let over = |k: usize| 100.0 * ok.iter().filter(|o| o.fo[k] > 0.0 || o.bo[k] > 0.0).count() as f64 / n;
     println!("\n- Traces passant à plus de 200 m : {:.1} %, à plus de 500 m : {:.1} %", over(2), over(3));
+    if a.round_trip {
+        println!(
+            "\n- Aller-retour : part de la ligne reçue à plus de 50 m du résultat et à plus de {FLAG_NEAR_M:.0} m de tout passage `on_foot` / `wrong_way` / `detour` : {} ; traces concernées : {:.1} %",
+            pct(100.0 * sum(&|o| o.l * o.lost) / l),
+            100.0 * ok.iter().filter(|o| o.lost > 0.0).count() as f64 / n
+        );
+    }
     println!("\n## Drapeaux\n");
     println!("| sorte | traces | % des traces | mètres | % de la longueur rendue |\n|---|---|---|---|---|");
     for (k, kind) in KINDS.iter().enumerate() {
