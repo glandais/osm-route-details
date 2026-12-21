@@ -518,3 +518,189 @@ fn a_fifty_kilometre_line_is_fitted() {
     assert!(f.flags.is_empty(), "{:?}", f.flags);
     assert!((f.distance_m - 50_000.0).abs() < 100.0, "{}", f.distance_m);
 }
+
+/// Tous les points de la ligne reçue sont à `tol` m au plus du résultat.
+fn covered(f: &Fitted, l: &[(f64, f64)], tol: f64) -> bool {
+    let res = pts_m(f);
+    let mut worst = 0.0f64;
+    let rec: Vec<[f64; 2]> = l.iter().map(|p| xy(*p)).map(|q| [q.0, q.1]).collect();
+    crate::geo::densify(&rec, 2.0, |q| worst = worst.max(to_line((q[0], q[1]), &res)));
+    worst <= tol
+}
+
+/// Le résultat passe à moins de `tol` m du point.
+fn passes_by(f: &Fitted, at: (f64, f64), tol: f64) -> bool {
+    let p = pts_m(f);
+    let mut best = f64::INFINITY;
+    crate::geo::densify(&p.iter().map(|q| [q.0, q.1]).collect::<Vec<_>>(), 1.0, |q| {
+        best = best.min(dist_m((q[0], q[1]), at))
+    });
+    best <= tol
+}
+
+/// Une arête de 500 m, puis une de 5 km, à double sens : le décalage 0 de la grande est en `x = 500`.
+fn long_edge() -> Map {
+    let mut m = Map::new();
+    m.node(1, 0.0, 0.0).node(2, 500.0, 0.0).node(3, 5500.0, 0.0);
+    m.way(&[1, 2], RES).way(&[2, 3], RES);
+    m
+}
+
+#[test]
+fn a_round_trip_inside_one_edge_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let gf = long_edge().build(dir.path());
+    // Aller-retour de 1 km sur une arête de 5 km, du décalage 100 à 1 100 et retour.
+    let path = [(600.0, 0.0), (1600.0, 0.0), (600.0, 0.0)];
+    let l = line(&path, 20.0);
+    let f = fitted(&gf, &l);
+    check_invariants(&f);
+    assert!(f.flags.is_empty(), "{:?}", f.flags);
+    assert!((f.distance_m - 2000.0).abs() < 4.0, "{}", f.distance_m);
+    assert!(passes_by(&f, (1600.0, 0.0), 2.0));
+    assert!(covered(&f, &l, 1.0));
+    // Le premier et le dernier point sont ceux de la ligne.
+    let p = pts_m(&f);
+    assert!(dist_m(p[0], (600.0, 0.0)) < 1.5 && dist_m(p[p.len() - 1], (600.0, 0.0)) < 1.5);
+}
+
+#[test]
+fn a_round_trip_turning_a_hundred_metres_into_a_long_edge_is_not_lengthened() {
+    let dir = tempfile::tempdir().unwrap();
+    let gf = long_edge().build(dir.path());
+    // Elle vient de l'arête voisine, entre 100 m dans la grande et revient : 1 000 m, demi-tour à 100 m du nœud.
+    let path = [(100.0, 0.0), (600.0, 0.0), (100.0, 0.0)];
+    let l = line(&path, 20.0);
+    let f = fitted(&gf, &l);
+    check_invariants(&f);
+    assert!(f.flags.is_empty(), "{:?}", f.flags);
+    assert!((f.distance_m - 1000.0).abs() < 4.0, "{}", f.distance_m);
+    assert!(passes_by(&f, (600.0, 0.0), 2.0));
+    assert!(covered(&f, &l, 1.0));
+    // Et dans l'autre sens : elle entre par le bout lointain de l'arête.
+    let path = [(5100.0, 0.0), (5400.0, 0.0), (5100.0, 0.0)];
+    let l = line(&path, 20.0);
+    let f = fitted(&gf, &l);
+    check_invariants(&f);
+    assert!((f.distance_m - 600.0).abs() < 4.0, "{}", f.distance_m);
+}
+
+#[test]
+fn a_u_turn_at_the_start_or_the_end_of_a_piece_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let gf = long_edge().build(dir.path());
+    // Départ au décalage 1 000, tour à 2 500, retour jusqu'à 400 m dans l'arête voisine : 4 400 m.
+    let path = [(1500.0, 0.0), (3000.0, 0.0), (100.0, 0.0)];
+    let l = line(&path, 20.0);
+    let f = fitted(&gf, &l);
+    check_invariants(&f);
+    assert!(f.flags.is_empty(), "{:?}", f.flags);
+    assert!((f.distance_m - 4400.0).abs() < 4.0, "{}", f.distance_m);
+    assert!(passes_by(&f, (3000.0, 0.0), 2.0));
+    assert!(covered(&f, &l, 1.0));
+    // Entrée par l'arête voisine, tour à 3 000, arrivée à 500 du nœud.
+    let path = [(0.0, 0.0), (3500.0, 0.0), (1000.0, 0.0)];
+    let l = line(&path, 20.0);
+    let f = fitted(&gf, &l);
+    check_invariants(&f);
+    assert!(f.flags.is_empty(), "{:?}", f.flags);
+    assert!((f.distance_m - 6000.0).abs() < 4.0, "{}", f.distance_m);
+    assert!(passes_by(&f, (3500.0, 0.0), 2.0));
+    assert!(covered(&f, &l, 1.0));
+}
+
+#[test]
+fn a_tiny_spur_inside_an_edge_is_still_noise() {
+    let dir = tempfile::tempdir().unwrap();
+    let gf = long_edge().build(dir.path());
+    // Un recul de 8 m au milieu d'une trace : du bruit, pas un demi-tour.
+    let path = [(600.0, 0.0), (1600.0, 0.0), (1592.0, 0.0), (2600.0, 0.0)];
+    let f = fitted(&gf, &line(&path, 4.0));
+    check_invariants(&f);
+    assert!((f.distance_m - 2000.0).abs() < 4.0, "{}", f.distance_m);
+}
+
+/// Une rue de blocs de 90 m (`y = 0`, de 0 à 990), une rue parallèle à 60 m (`y = 60`), des traverses à chaque nœud ;
+/// le bloc de 720 à 810 est à sens unique vers l'est.
+fn one_way_near_the_turn() -> Map {
+    let mut m = Map::new();
+    for c in 0..=11 {
+        m.node(1 + c, c as f64 * 90.0, 0.0).node(101 + c, c as f64 * 90.0, 60.0);
+        m.way(&[1 + c, 101 + c], RES);
+        if c > 0 {
+            m.way(&[c, c + 1], if c == 9 { ONEWAY } else { RES }).way(&[100 + c, 101 + c], RES);
+        }
+    }
+    m
+}
+
+#[test]
+fn an_out_and_back_with_a_one_way_block_near_the_turn_still_reaches_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let gf = one_way_near_the_turn().build(dir.path());
+    let path = [(0.0, 0.0), (990.0, 0.0), (0.0, 0.0)];
+    let l = line(&path, 15.0);
+    let f = fitted(&gf, &l);
+    check_invariants(&f);
+    // Le retour contourne le bloc par la rue parallèle : 120 m de plus, sans drapeau.
+    assert!((f.distance_m - 2100.0).abs() < 8.0, "{}", f.distance_m);
+    assert!(passes_by(&f, (990.0, 0.0), 2.0), "le demi-tour a été coupé");
+    assert!(covered(&f, &l, 65.0));
+    assert!(!kinds(&f).contains(&FlagKind::WrongWay), "{:?}", f.flags);
+    // Même chose avec une ligne qui n'attend pas le dernier carrefour pour tourner : au milieu d'un bloc.
+    let path = [(0.0, 0.0), (945.0, 0.0), (0.0, 0.0)];
+    let f = fitted(&gf, &line(&path, 15.0));
+    check_invariants(&f);
+    assert!(passes_by(&f, (945.0, 0.0), 2.0), "le demi-tour a été coupé");
+}
+
+#[test]
+fn a_loop_inside_the_margin_of_a_forbidden_stretch_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut m = Map::new();
+    // Deux rues à 90 m l'une de l'autre, jointes à chaque nœud ; le bloc de 990 à 1 080 est à sens unique vers l'ouest.
+    for c in 0..=16 {
+        m.node(1 + c, c as f64 * 90.0, 0.0).node(101 + c, c as f64 * 90.0, 90.0);
+        m.way(&[1 + c, 101 + c], RES);
+        if c > 0 {
+            let south: Tags = if c == 12 { &[("highway", "residential"), ("oneway", "-1")] } else { RES };
+            m.way(&[c, c + 1], south).way(&[100 + c, 101 + c], RES);
+        }
+    }
+    let gf = m.build(dir.path());
+    // Vers l'est, un tour de pâté à 900, puis tout de suite le bloc interdit : la boucle est dans la marge.
+    let path = [
+        (0.0, 0.0),
+        (900.0, 0.0),
+        (990.0, 0.0),
+        (990.0, 90.0),
+        (900.0, 90.0),
+        (900.0, 0.0),
+        (990.0, 0.0),
+        (1440.0, 0.0),
+    ];
+    let l = line(&path, 15.0);
+    let f = fitted(&gf, &l);
+    check_invariants(&f);
+    assert!(passes_by(&f, (990.0, 90.0), 2.0) && passes_by(&f, (900.0, 90.0), 2.0), "la boucle a été coupée");
+    assert!(f.distance_m > 1440.0 + 360.0 - 10.0, "{}", f.distance_m);
+    assert!(covered(&f, &l, 95.0));
+}
+
+#[test]
+fn an_excursion_off_the_network_that_comes_back_near_its_start_is_kept_as_received() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut m = Map::new();
+    m.node(1, 0.0, 0.0).node(2, 1000.0, 0.0).node(3, 1100.0, 0.0).node(4, 2000.0, 0.0);
+    m.way(&[1, 2], RES).way(&[2, 3], RES).way(&[3, 4], RES);
+    let gf = m.build(dir.path());
+    // Elle quitte la route à 1 000, fait une boucle de 1,7 km dans un champ et la retrouve à 1 100.
+    let path = [(0.0, 0.0), (1000.0, 0.0), (1000.0, 800.0), (1100.0, 800.0), (1100.0, 0.0), (2000.0, 0.0)];
+    let l = line(&path, 20.0);
+    let f = fitted(&gf, &l);
+    check_invariants(&f);
+    assert!((f.distance_m - 3600.0).abs() < 8.0, "{}", f.distance_m);
+    assert_eq!(kinds(&f), vec![FlagKind::OffNetwork], "{:?}", f.flags);
+    assert!((f.flags[0].length_m - 1700.0).abs() < 30.0, "{}", f.flags[0].length_m);
+    assert!(covered(&f, &l, 1.0));
+}

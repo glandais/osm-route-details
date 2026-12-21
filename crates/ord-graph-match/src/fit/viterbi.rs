@@ -6,7 +6,7 @@ use std::collections::BinaryHeap;
 
 use rustc_hash::FxHashMap;
 
-use super::geom::{push_leg, Ctx, Leg, Stopped, Tag};
+use super::geom::{push_leg, Ctx, Leg, Stopped, Tag, MIN_LEG_M};
 use super::{
     BEAM, CANDIDATES_MAX, CANDIDATE_RADIUS_M, EMISSION_SIGMA_M, SPUR_NOISE_M, TRANSITION_CAP_BASE_M,
     TRANSITION_CAP_FACTOR, TRANSITION_SCALE_M,
@@ -96,15 +96,14 @@ impl Net<'_, '_> {
     }
 }
 
-/// Un passage sur une arête : par où on y entre et on en sort, et la profondeur atteinte depuis l'entrée.
-#[derive(Clone, Copy, Debug)]
+/// Un passage sur une arête : par où on y entre et on en sort, et les abscisses successives des points appariés (dans
+/// le repère de l'arête, de `a` vers `b`) : c'est là que se lisent les demi-tours au milieu d'une arête.
+#[derive(Clone, Debug)]
 struct Visit {
     edge: u32,
     entry: Option<u32>,
     exit: Option<u32>,
-    first_off: f64,
-    last_off: f64,
-    depth: f64,
+    offs: Vec<f64>,
     /// Arête prise entière en chemin (entre deux positions).
     full: Option<bool>,
 }
@@ -221,24 +220,8 @@ fn build_legs(
     start: usize,
     seq: &[Cand],
 ) -> Vec<Vec<Leg>> {
-    let depth_of = |edge: u32, entry: u32, off: f64| {
-        let g = ctx.geom(edge);
-        if g.a == entry {
-            off
-        } else {
-            g.len - off
-        }
-    };
     let mut visits: Vec<Visit> = Vec::new();
-    let mut cur = Visit {
-        edge: seq[0].e,
-        entry: None,
-        exit: None,
-        first_off: seq[0].off,
-        last_off: seq[0].off,
-        depth: 0.0,
-        full: None,
-    };
+    let mut cur = Visit { edge: seq[0].e, entry: None, exit: None, offs: vec![seq[0].off], full: None };
     let (mut best, mut pred): (Dists, Preds) = (FxHashMap::default(), FxHashMap::default());
     let mut cut = Vec::new();
     for (k, w) in seq.windows(2).enumerate() {
@@ -249,24 +232,11 @@ fn build_legs(
             // Rupture inattendue : le morceau s'arrête ici, un autre commence.
             visits.push(cur);
             cut.push(std::mem::take(&mut visits));
-            cur = Visit {
-                edge: z.e,
-                entry: None,
-                exit: None,
-                first_off: z.off,
-                last_off: z.off,
-                depth: 0.0,
-                full: None,
-            };
+            cur = Visit { edge: z.e, entry: None, exit: None, offs: vec![z.off], full: None };
             continue;
         };
         match via {
-            None => {
-                cur.last_off = z.off;
-                if let Some(en) = cur.entry {
-                    cur.depth = cur.depth.max(depth_of(cur.edge, en, z.off));
-                }
-            }
+            None => cur.offs.push(z.off),
             Some(nd) => {
                 let mut path: Vec<(u32, u32, u32)> = Vec::new();
                 let mut u = nd;
@@ -283,21 +253,11 @@ fn build_legs(
                         edge: e,
                         entry: Some(q),
                         exit: Some(v),
-                        first_off: 0.0,
-                        last_off: 0.0,
-                        depth: 0.0,
+                        offs: Vec::new(),
                         full: Some(g.b == q && g.a == v && g.a != g.b),
                     });
                 }
-                cur = Visit {
-                    edge: z.e,
-                    entry: Some(nd),
-                    exit: None,
-                    first_off: z.off,
-                    last_off: z.off,
-                    depth: depth_of(z.e, nd, z.off),
-                    full: None,
-                };
+                cur = Visit { edge: z.e, entry: Some(nd), exit: None, offs: vec![z.off], full: None };
             }
         }
     }
@@ -306,48 +266,72 @@ fn build_legs(
     cut.into_iter().map(|vs| visits_to_legs(ctx, &vs)).collect()
 }
 
+/// Les abscisses successives d'un passage, sans les demi-tours de moins de [`SPUR_NOISE_M`] : un point n'est gardé que
+/// s'il est au bout d'un sens de marche, et un aller-retour dont la partie repassée fait moins que cela disparaît.
+fn despur(offs: &[f64]) -> Vec<f64> {
+    let mut v: Vec<f64> = Vec::with_capacity(offs.len());
+    for &o in offs {
+        if v.last().is_none_or(|l| (o - l).abs() > MIN_LEG_M) {
+            v.push(o);
+        }
+    }
+    loop {
+        // Les sommets : les bouts et les points où le sens change.
+        let mut keep: Vec<f64> = Vec::with_capacity(v.len());
+        for (k, &o) in v.iter().enumerate() {
+            let turn = k == 0 || k + 1 == v.len() || (o - v[k - 1]).signum() != (v[k + 1] - o).signum();
+            if turn {
+                keep.push(o);
+            }
+        }
+        // Le premier demi-tour trop court est retiré, puis on recommence : il peut en faire apparaître ou disparaître.
+        let spur = (1..keep.len().saturating_sub(1))
+            .find(|&k| (keep[k] - keep[k - 1]).abs().min((keep[k + 1] - keep[k]).abs()) < SPUR_NOISE_M);
+        match spur {
+            Some(k) => {
+                keep.remove(k);
+                v = keep;
+            }
+            None => return keep,
+        }
+    }
+}
+
 fn visits_to_legs(ctx: &Ctx<'_>, visits: &[Visit]) -> Vec<Leg> {
     let mut legs: Vec<Leg> = Vec::new();
-    let leg = |edge: u32, rev: bool, lo: f64, hi: f64| Leg {
-        edge,
-        rev,
-        lo: lo.min(hi),
-        hi: hi.max(lo),
-        tag: Tag::None,
-    };
     for v in visits {
         let g = ctx.geom(v.edge);
         if let Some(rev) = v.full {
-            push_leg(&mut legs, leg(v.edge, rev, 0.0, g.len));
+            push_leg(&mut legs, Leg { edge: v.edge, rev, lo: 0.0, hi: g.len, tag: Tag::None });
             continue;
         }
-        match (v.entry, v.exit) {
-            (None, None) => {
-                push_leg(&mut legs, leg(v.edge, v.last_off < v.first_off, v.first_off, v.last_off))
+        if let (Some(en), Some(_)) = (v.entry, v.exit) {
+            if g.a == g.b {
+                // Boucle sur un nœud : le sens ne s'y lit pas, on la prend entière.
+                push_leg(&mut legs, Leg { edge: v.edge, rev: en != g.a, lo: 0.0, hi: g.len, tag: Tag::None });
+                continue;
             }
-            (None, Some(ex)) => {
-                if ex == g.b {
-                    push_leg(&mut legs, leg(v.edge, false, v.first_off, g.len));
-                } else {
-                    push_leg(&mut legs, leg(v.edge, true, 0.0, v.first_off));
-                }
-            }
-            (Some(en), None) => {
-                if en == g.a {
-                    push_leg(&mut legs, leg(v.edge, false, 0.0, v.last_off));
-                } else {
-                    push_leg(&mut legs, leg(v.edge, true, v.last_off, g.len));
-                }
-            }
-            (Some(en), Some(ex)) => {
-                if en != ex || g.a == g.b {
-                    push_leg(&mut legs, leg(v.edge, en != g.a, 0.0, g.len));
-                } else if v.depth > SPUR_NOISE_M {
-                    // Un cul-de-sac visité : aller et retour sur l'arête entière.
-                    push_leg(&mut legs, leg(v.edge, en != g.a, 0.0, g.len));
-                    push_leg(&mut legs, leg(v.edge, en == g.a, 0.0, g.len));
-                }
-            }
+        }
+        // Entrée et sortie par le bord de l'arête : leurs abscisses encadrent celles des points appariés.
+        let mut offs: Vec<f64> = Vec::with_capacity(v.offs.len() + 2);
+        if let Some(en) = v.entry {
+            offs.push(if en == g.a { 0.0 } else { g.len });
+        }
+        offs.extend_from_slice(&v.offs);
+        if let Some(ex) = v.exit {
+            offs.push(if ex == g.b { g.len } else { 0.0 });
+        }
+        for w in despur(&offs).windows(2) {
+            push_leg(
+                &mut legs,
+                Leg {
+                    edge: v.edge,
+                    rev: w[1] < w[0],
+                    lo: w[0].min(w[1]),
+                    hi: w[0].max(w[1]),
+                    tag: Tag::None,
+                },
+            );
         }
     }
     legs

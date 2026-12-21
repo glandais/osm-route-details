@@ -53,6 +53,9 @@ pub const SPUR_NOISE_M: f64 = 15.0;
 pub const JOIN_FACTOR: f64 = 1.5;
 /// Raccord entre deux morceaux, partie fixe, m.
 pub const JOIN_BASE_M: f64 = 300.0;
+/// Raccord entre deux morceaux : la portion reçue entre eux ne s'en écarte pas de plus que cela, m ; sinon elle reste
+/// telle que reçue (une boucle hors réseau qui revient près de son départ).
+pub const JOIN_STRAY_M: f64 = 200.0;
 /// Les quatre passes du contournement : marge de chaque côté des interdits (m) et ajout accepté (m, infini : sans
 /// seuil). Doublent environ à chaque passe : on règle d'abord le local, on n'élargit que si nécessaire.
 pub const PASSES: [(f64, f64); 4] = [(30.0, 60.0), (100.0, 150.0), (300.0, 500.0), (600.0, f64::INFINITY)];
@@ -192,7 +195,7 @@ fn fit_inner(
         return Ok(None);
     }
     let mut tags = Tags::default();
-    let mut chains = splice::join(&ctx, pieces)?;
+    let mut chains = splice::join(&ctx, pieces, &prep.samples)?;
     for c in &mut chains {
         c.legs = splice::splice(&ctx, std::mem::take(&mut c.legs), &mut tags)?;
     }

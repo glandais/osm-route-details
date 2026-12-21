@@ -35,27 +35,36 @@ nouveau morceau commence.
 
 Un morceau est une suite d'arêtes entières plus, **au début et à la fin, une position sur une arête** (arête, décalage) :
 la ligne rendue commence et finit en face des bouts de la ligne reçue, jamais au carrefour voisin. Un aller-retour sur une arête
-de moins de 15 m est du bruit et disparaît ; au-delà il est gardé. Déterministe : à coût égal, le plus petit identifiant.
+de moins de 15 m est du bruit et disparaît ; au-delà il est gardé, **avec son demi-tour au milieu de l'arête** : un passage sur une
+arête garde la suite des abscisses des points appariés, et seuls les retours de moins de 15 m sont écartés. Une ligne qui tourne
+à 100 m d'un nœud d'une arête de 5 km rend deux jambes de 100 m, pas dix kilomètres ; elle peut tenir tout entière dans une
+seule arête (« Aller-retour »). Déterministe : à coût égal, le plus petit identifiant.
 
 L'appariement existant (`matcher::match_geometry`) ne convient pas : il écarte une ligne à plus de 3 m du réseau.
 
 ## 3. Raccords
 
 Entre deux morceaux, le plus court chemin légal s'il ne dépasse pas `1,5 × vol d'oiseau + 300 m`, sans drapeau. Sinon la portion
-reçue entre les deux positions est rendue telle quelle, drapeau `off_network`. De même avant le premier morceau et après le dernier.
+reçue entre les deux positions est rendue telle quelle, drapeau `off_network`. Le raccord doit aussi **ressembler** à la portion
+reçue : si celle-ci est plus longue que `1,5 × raccord + 300 m`, ou si un de ses points s'écarte de plus de 200 m du raccord (une
+boucle hors réseau qui revient près de son départ, un sentier non cartographié), elle est gardée telle que reçue, `off_network`.
+De même avant le premier morceau et après le dernier.
 
 ## 4. Contournement
 
 Une arête est interdite si son sens n'est pas ouvert au vélo (`fwd_ok` / `bwd_ok`). Pour chaque suite d'arêtes interdites,
-une fenêtre s'étend de `m` mètres de chaque côté (arêtes entières, jamais au-delà des bouts du morceau) ; les fenêtres qui se
-touchent fusionnent. Dijkstra du début à la fin de la fenêtre, sens ouverts seulement. Coût d'une arête : sa longueur ×
+une fenêtre s'étend de `m` mètres de chaque côté (arêtes entières, jamais au-delà des bouts du morceau, **ni au-delà d'un demi-tour de la ligne** ; une boucle de la ligne, c'est-à-dire un
+nœud déjà vu, que la marge entamerait reste tout entière hors de la fenêtre : un chemin qui remplacerait la fenêtre couperait le demi-tour
+ou la boucle) ; les fenêtres qui se touchent fusionnent. Dijkstra du début à la fin de la fenêtre, sens ouverts seulement. Coût d'une arête : sa longueur ×
 
 - 1 si elle est dans la fenêtre, dans ce sens ;
 - 1,2 si tous ses points sont à 40 m au plus de la fenêtre (la chaussée d'en face, l'autre côté du rond-point), 5 sinon ;
 - et × 3 de plus si `ViewKind::keep` la refuse pour ce type. **Accès `No` ou `Private` hors de la trace : jamais empruntée.**
 
 Quatre passes, chacune sur le résultat de la précédente : marge et ajout accepté de 30 et 60 m, 100 et 150 m, 300 et 500 m,
-600 m sans seuil. Les trois premières refusent un raccord en demi-tour (même arête, sens inverse, à un bout de la fenêtre).
+600 m sans seuil. Les trois premières refusent un raccord en demi-tour (même arête, sens inverse, à un bout de la fenêtre) et un chemin qui coupe un
+morceau de la fenêtre : un point de la fenêtre à plus de 200 m du nouveau chemin (écart inverse, en plus de l'écart du chemin à la
+fenêtre). À la dernière passe, cet écart inverse de plus de 200 m est lui aussi un `detour`.
 
 **À pied**, à la dernière passe : si la fenêtre a 200 m interdits au plus et que le détour ajoute plus de 300 m et plus de trois
 fois l'interdit, la fenêtre est gardée telle quelle et ses suites interdites portent `on_foot` (3,9 % des traces mesurées).

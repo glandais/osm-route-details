@@ -9,14 +9,14 @@ use ord_graph::attrs::Access;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::geom::{push_leg, simplify, Anchor, Ctx, Leg, Stopped, Tag, Tags};
-use super::route::route;
-use super::viterbi::Piece;
+use super::route::{route, Found};
+use super::viterbi::{Piece, Sample};
 use super::{
     COST_FAR, COST_NEAR, COST_OUT_OF_VIEW, DETOUR_ADDED_M, DETOUR_DEVIATION_M, FOOT_MAX_FORBIDDEN_M,
-    FOOT_MIN_ADDED_M, FOOT_RATIO, JOIN_BASE_M, JOIN_FACTOR, PASSES, SEARCH_CAP_BASE_M, SEARCH_CAP_FACTOR,
-    TUBE_NEAR_M, TUBE_SIMPLIFY_M,
+    FOOT_MIN_ADDED_M, FOOT_RATIO, JOIN_BASE_M, JOIN_FACTOR, JOIN_STRAY_M, PASSES, SEARCH_CAP_BASE_M,
+    SEARCH_CAP_FACTOR, TUBE_NEAR_M, TUBE_SIMPLIFY_M,
 };
-use crate::geo::{dist, dist_to_polyline, P2};
+use crate::geo::{densify, dist, dist_to_polyline, P2};
 
 /// Une suite de jambes continue, et les points appariés qu'elle couvre.
 #[derive(Debug)]
@@ -35,8 +35,32 @@ fn outside_cost(ctx: &Ctx<'_>, e: u32) -> Option<f64> {
     Some(g.len * if ctx.view.keep(g.attrs) { 1.0 } else { COST_OUT_OF_VIEW })
 }
 
-/// Relie les morceaux voisins par le plus court chemin légal quand il ne dépasse pas `1,5 × vol d'oiseau + 300 m`.
-pub(crate) fn join(ctx: &Ctx<'_>, pieces: Vec<Piece>) -> Result<Vec<Chain>, Stopped> {
+/// Le raccord `f` ressemble-t-il à la portion reçue entre les points d'appariement `s0` et `s1` ? Il ne la remplace que
+/// si elle n'est ni beaucoup plus longue (une boucle hors réseau qui revient près de son départ) ni loin de lui.
+fn resembles(
+    ctx: &Ctx<'_>,
+    samples: &[Sample],
+    a: Anchor,
+    b: Anchor,
+    f: &Found,
+    s0: usize,
+    s1: usize,
+) -> bool {
+    let received = samples[s1].s - samples[s0].s;
+    if received > JOIN_FACTOR * f.len_m + JOIN_BASE_M {
+        return false;
+    }
+    let mut pts: Vec<P2> = vec![ctx.anchor_xy(a)];
+    for l in &f.legs {
+        ctx.leg_points(l, &mut pts);
+    }
+    pts.push(ctx.anchor_xy(b));
+    samples[s0..=s1].iter().all(|s| dist_to_polyline(s.p, &pts) <= JOIN_STRAY_M)
+}
+
+/// Relie les morceaux voisins par le plus court chemin légal quand il ne dépasse pas `1,5 × vol d'oiseau + 300 m` et
+/// qu'il ressemble à la portion reçue entre eux ; sinon la portion reste telle que reçue (`off_network`).
+pub(crate) fn join(ctx: &Ctx<'_>, pieces: Vec<Piece>, samples: &[Sample]) -> Result<Vec<Chain>, Stopped> {
     let mut chains: Vec<Chain> = Vec::new();
     for p in pieces {
         if let Some(c) = chains.last_mut() {
@@ -45,7 +69,7 @@ pub(crate) fn join(ctx: &Ctx<'_>, pieces: Vec<Piece>) -> Result<Vec<Chain>, Stop
             let limit = JOIN_FACTOR * crow + JOIN_BASE_M;
             let cost = |e: u32, _rev: bool| outside_cost(ctx, e);
             if let Some(f) = route(ctx, a, b, &cost, limit * COST_OUT_OF_VIEW)? {
-                if f.len_m <= limit {
+                if f.len_m <= limit && resembles(ctx, samples, a, b, &f, c.s1, p.s0) {
                     for l in f.legs.into_iter().chain(p.legs.iter().copied()) {
                         push_leg(&mut c.legs, l);
                     }
@@ -57,6 +81,58 @@ pub(crate) fn join(ctx: &Ctx<'_>, pieces: Vec<Piece>) -> Result<Vec<Chain>, Stop
         chains.push(Chain { legs: p.legs, s0: p.s0, s1: p.s1 });
     }
     Ok(chains)
+}
+
+/// La fenêtre autour de la suite interdite `[s, k)` : étendue de `margin` m de chaque côté, mais jamais au-delà d'un
+/// demi-tour, et jamais en coupant une boucle (un nœud déjà vu) : un chemin qui remplacerait la fenêtre couperait le
+/// demi-tour ou la boucle. Une boucle entamée par la marge est laissée tout entière hors de la fenêtre.
+fn extend(ctx: &Ctx<'_>, legs: &[Leg], s: usize, k: usize, margin: f64) -> (usize, usize) {
+    // Le nœud de la frontière `t` : l'entrée de la jambe `t`, ou la sortie de la dernière.
+    let node = |t: usize| -> Option<u32> {
+        let a = if t < legs.len() { ctx.entry_anchor(&legs[t]) } else { ctx.exit_anchor(&legs[t - 1]) };
+        match a {
+            Anchor::Node(n) => Some(n),
+            Anchor::Pos { .. } => None,
+        }
+    };
+    // Par nœud : la première et la dernière frontière de la fenêtre où il se trouve.
+    let mut seen: FxHashMap<u32, (usize, usize)> = FxHashMap::default();
+    for t in s..=k {
+        if let Some(n) = node(t) {
+            seen.entry(n).and_modify(|e| e.1 = t).or_insert((t, t));
+        }
+    }
+    let (mut i, mut m) = (s, 0.0);
+    while i > 0 && m < margin {
+        if uturn(Some(&legs[i - 1]), Some(&legs[i])) {
+            break;
+        }
+        if let Some(n) = node(i - 1) {
+            if let Some(&(first, _)) = seen.get(&n) {
+                i = first.min(s);
+                break;
+            }
+            seen.insert(n, (i - 1, i - 1));
+        }
+        i -= 1;
+        m += legs[i].len();
+    }
+    let (mut j, mut m) = (k, 0.0);
+    while j < legs.len() && m < margin {
+        if uturn(Some(&legs[j - 1]), Some(&legs[j])) {
+            break;
+        }
+        if let Some(n) = node(j + 1) {
+            if let Some(&(_, last)) = seen.get(&n) {
+                j = last.max(k);
+                break;
+            }
+            seen.insert(n, (j + 1, j + 1));
+        }
+        m += legs[j].len();
+        j += 1;
+    }
+    (i, j)
 }
 
 /// Les quatre passes sur une suite de jambes.
@@ -93,16 +169,7 @@ fn pass(
         while k < legs.len() && forb[k] {
             k += 1;
         }
-        let (mut i, mut m) = (s, 0.0);
-        while i > 0 && m < margin {
-            i -= 1;
-            m += legs[i].len();
-        }
-        let (mut j, mut m) = (k, 0.0);
-        while j < legs.len() && m < margin {
-            m += legs[j].len();
-            j += 1;
-        }
+        let (i, j) = extend(ctx, &legs, s, k, margin);
         match wins.last_mut() {
             Some(w) if i <= w.1 => w.1 = w.1.max(j),
             _ => wins.push((i, j)),
@@ -253,8 +320,21 @@ fn solve(
     let cap = SEARCH_CAP_FACTOR * win_len + SEARCH_CAP_BASE_M;
     let Some(f) = route(ctx, src, dst, &cost, cap)? else { return Ok(keep(ctx, w, ps, tags)) };
     let added = f.len_m - win_len;
+    let mut pts: Vec<P2> = Vec::new();
+    for l in &f.legs {
+        ctx.leg_points(l, &mut pts);
+    }
+    // Écart du chemin à la fenêtre (le chemin s'éloigne-t-il de la ligne ?) et de la fenêtre au chemin (le chemin
+    // en coupe-t-il un morceau ?).
+    let dev = pts.iter().map(|p| dist_to_polyline(*p, &tube.line)).fold(0.0, f64::max);
+    let mut back_dev = 0.0f64;
+    densify(&tube.line, (win_len / 300.0).max(10.0), |p| back_dev = back_dev.max(dist_to_polyline(p, &pts)));
     if !ps.last {
-        if added > ps.cap_add || uturn(prev.as_ref(), f.legs.first()) || uturn(f.legs.last(), next.as_ref()) {
+        if added > ps.cap_add
+            || back_dev > DETOUR_DEVIATION_M
+            || uturn(prev.as_ref(), f.legs.first())
+            || uturn(f.legs.last(), next.as_ref())
+        {
             return Ok(w.to_vec());
         }
     } else if forb_m <= FOOT_MAX_FORBIDDEN_M && added > FOOT_MIN_ADDED_M && added > FOOT_RATIO * forb_m {
@@ -271,12 +351,11 @@ fn solve(
     }
     let inherited: f64 = seen.iter().map(|id| tags.added[*id as usize]).sum();
     let mut legs = f.legs;
-    let mut pts: Vec<P2> = Vec::new();
-    for l in &legs {
-        ctx.leg_points(l, &mut pts);
-    }
-    let dev = pts.iter().map(|p| dist_to_polyline(*p, &tube.line)).fold(0.0, f64::max);
-    if added + inherited > DETOUR_ADDED_M || dev > DETOUR_DEVIATION_M || !seen.is_empty() {
+    if added + inherited > DETOUR_ADDED_M
+        || dev > DETOUR_DEVIATION_M
+        || back_dev > DETOUR_DEVIATION_M
+        || !seen.is_empty()
+    {
         let id = tags.fresh(added + inherited);
         for l in &mut legs {
             l.tag = Tag::Detour(id);
