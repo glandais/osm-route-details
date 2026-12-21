@@ -11,6 +11,7 @@ mod geojson;
 mod http;
 mod input;
 mod likeness;
+mod match_bench;
 mod record;
 mod report;
 mod retouche;
@@ -62,6 +63,8 @@ enum Command {
     RetouchePlay(retouche::RetouchePlayArgs),
     /// Itinéraire de A à B, lot 1 bis : tronçons de traces réelles routés avec des préférences de voie (mesure).
     RoutePlay(route_bench::RoutePlayArgs),
+    /// Recalage d'une ligne sur le graphe (API-317) : lignes réelles inversées rejouées dans `ord_graph_match::fit` (mesure).
+    MatchPlay(match_bench::MatchPlayArgs),
     /// Exporte la table de goût commune du moteur depuis les rapports de la chaîne commune rejouée (lot 4, 3b).
     TasteCommon(taste_common::TasteCommonArgs),
     /// Exporte la répartition générale des figures du moteur depuis le rapport `base` (lot 4, 4c).
@@ -293,6 +296,7 @@ fn main() -> Result<()> {
         Some(Command::RetoucheContinuity(a)) => retouche::run_continuity(&a),
         Some(Command::RetouchePlay(a)) => retouche::run_play(&a),
         Some(Command::RoutePlay(a)) => route_bench::run_route_play(&a),
+        Some(Command::MatchPlay(a)) => match_bench::run(&a),
         Some(Command::TasteCommon(a)) => taste_common::run(&a),
         Some(Command::ShapeCommon(a)) => shape_common::run(&a),
         None => run_bench(cli.bench),
