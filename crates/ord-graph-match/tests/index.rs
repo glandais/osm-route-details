@@ -209,3 +209,48 @@ fn wide_edges_with_a_threshold_per_latitude_are_those_of_a_full_scan() {
     let lat_of = |e: u32| f64::from(g.node_pos(g.edge_ends(e).0).0) * 1e-7;
     assert!(got.iter().any(|&e| lat_of(e) > 80.0) && got.iter().any(|&e| lat_of(e) < 10.0), "{got:?}");
 }
+
+/// Autour d'une ligne, son index propre rend les arêtes de l'index entier : arêtes de 4 km (au premier tri, « longues »),
+/// de 300 m (« courtes ») et de 20 km (plus larges qu'une cellule).
+#[test]
+fn a_line_index_equals_the_full_index_along_its_line() {
+    use ord_graph_match::LineIndex;
+    use std::collections::BTreeSet;
+    let m_lon = M_LAT * LAT0.to_radians().cos();
+    for (n, step) in [(9, STEP_M), (60, 300.0), (5, 20_000.0)] {
+        let dir = tempfile::tempdir().unwrap();
+        let gf = graph(dir.path(), n, step);
+        let full = SegIndex::build(&gf);
+        let wide = CellIndex::wide_list(&gf);
+        let side = (n - 1) as f64 * step;
+        // Une oblique qui sort du graphe, puis un retour le long d'une rangée.
+        let line: Vec<(f64, f64)> = [(-0.05, -0.05), (0.7, 1.05), (0.5, 0.2), (0.5, 0.9)]
+            .iter()
+            .map(|&(r, c)| (LAT0 + r * side / M_LAT, LON0 + c * side / m_lon))
+            .collect();
+        let own = LineIndex::build(&gf, &wide, &line, 20.0, &|| false).unwrap();
+        assert!(own.segments() > 0);
+        let (mut non_empty, mut compared) = (0, 0);
+        for w in line.windows(2) {
+            for i in 0..=2_000 {
+                let t = f64::from(i) / 2_000.0;
+                let (lat, lon) = (w[0].0 + (w[1].0 - w[0].0) * t, w[0].1 + (w[1].1 - w[0].1) * t);
+                let edges = |idx: &dyn Near| {
+                    let mut out = Vec::new();
+                    idx.near(lat, lon, 20.0, &mut out);
+                    // Les deux repères plans diffèrent de quelques centimètres : le bord du rayon est ignoré.
+                    out.iter().filter(|h| h.dist < 19.8).map(|h| h.edge).collect::<BTreeSet<_>>()
+                };
+                let (a, b) = (edges(&full), edges(&own));
+                let mut loose = Vec::new();
+                own.near(lat, lon, 20.0, &mut loose);
+                assert!(a.iter().all(|e| loose.iter().any(|h| h.edge == *e)), "pas {step}, t {t}");
+                assert!(b.len() <= a.len() + 1);
+                non_empty += usize::from(!a.is_empty());
+                compared += 1;
+            }
+        }
+        assert!(compared > 6_000 && non_empty > 40, "pas {step} : {non_empty} non vides");
+        assert!(LineIndex::build(&gf, &wide, &line, 20.0, &|| true).is_none());
+    }
+}

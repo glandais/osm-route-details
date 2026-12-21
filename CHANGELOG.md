@@ -16,7 +16,7 @@ au plus près de la ligne reçue. Un ajout pur au contrat : **les routes existan
   de 400 km), 413 (corps de plus de 64 Kio), 422 `out_of_coverage` (aucun point dans la couverture) ou `generation_failed`
   de raison `route_not_matched` (aucune arête appariée), 503 et 504 comme `/v1/router/route`.
 - **Même file et même budget** que `/v1/router/route` (`router_max_concurrent`, `router_max_queued`, `router_budget_ms`).
-  L'index par cellule est celui des retouches (`edit_index_cache_mb`) ; sans lui, la route répond 503.
+  L'index spatial est celui du seul couloir de la ligne (`LineIndex`), bâti à chaque requête : 0,3 s pour 54 km sur la planète.
 - `capabilities.router.match` : `enabled`, `points_max`, `length_m_max`. Absent d'un service plus ancien : ne pas appeler la route.
 - Métriques `ord_match_duration_seconds`, `ord_match_requests_total` et `ord_match_flags_total` ; une ligne de journal par
   requête (type, bande de longueur, issue, durée, drapeaux par sorte), jamais une coordonnée ni une polyligne.

@@ -18,9 +18,9 @@ use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use ord_graph::view::ViewKind;
-use ord_graph_match::fit::{fit_line, FitOutcome, Fitted, FlagKind};
+use ord_graph_match::fit::{fit_line, FitOutcome, Fitted, FlagKind, INDEX_RADIUS_M};
 use ord_graph_match::geo::{decode_polyline6, encode_polyline6};
-use ord_graph_match::CellIndex;
+use ord_graph_match::LineIndex;
 use ord_loops::{LatLon, RideType};
 use ord_loops_check::haversine_m;
 use serde::{Deserialize, Serialize};
@@ -264,9 +264,12 @@ impl Ready {
         }
         let Some(wide) = &self.cell_wide else { return Err(unavailable()) };
         let gf = self.engine.base();
-        let idx = CellIndex::with_wide(gf, self.cfg.edit_index_cache_mb * 1024 * 1024, Arc::clone(wide));
         let line: Vec<(f64, f64)> = input.line.iter().map(|p| (p.lat, p.lon)).collect();
         let stop = || cancel.load(Ordering::Relaxed) || Instant::now() >= deadline;
+        // L'index du seul couloir de la ligne : celui des cellules entières coûte 1,6 s pour 50 km sur la planète.
+        let Some(idx) = LineIndex::build(gf, wide, &line, INDEX_RADIUS_M, &stop) else {
+            return Err(timeout());
+        };
         match fit_line(gf, &idx, view_of(input.ride), &line, &stop) {
             FitOutcome::Stopped => Err(timeout()),
             FitOutcome::NothingMatched => Err(not_matched()),

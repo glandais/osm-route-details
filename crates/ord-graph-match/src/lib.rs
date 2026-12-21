@@ -6,6 +6,7 @@
 //! Les données lues sont **privées** : rien d'ici n'est journalisé.
 
 pub mod agg;
+pub mod corridor;
 pub mod csv;
 pub mod deposit;
 pub mod doc;
@@ -21,5 +22,6 @@ pub mod posed;
 pub mod profile;
 pub mod walk;
 
+pub use corridor::LineIndex;
 pub use deposit::{Deposit, DepositStats};
 pub use index::{CellIndex, Near, SegIndex};

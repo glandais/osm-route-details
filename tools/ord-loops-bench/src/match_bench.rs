@@ -12,10 +12,10 @@ use clap::Args;
 use ord_graph::mmap::MappedGraph;
 use ord_graph::util::Poly;
 use ord_graph::view::ViewKind;
-use ord_graph_match::fit::{fit_line, FitOutcome, FlagKind};
+use ord_graph_match::fit::{fit_line, FitOutcome, FlagKind, INDEX_RADIUS_M};
 use ord_graph_match::geo::{decode_polyline6, densify, dist, haversine, Frame, P2};
 use ord_graph_match::index::{edge_points_e7, Hit};
-use ord_graph_match::SegIndex;
+use ord_graph_match::{CellIndex, LineIndex, SegIndex};
 use rayon::prelude::*;
 use xxhash_rust::xxh3::xxh3_64;
 
@@ -40,6 +40,9 @@ pub struct MatchPlayArgs {
     /// Aller-retour : la ligne jouée est suivie de son inverse (ce que le planificateur envoie pour « Aller-retour »).
     #[arg(long)]
     pub round_trip: bool,
+    /// L'index du couloir de chaque ligne, bâti à chaque fois et compté dans la durée : ce que fait le service.
+    #[arg(long)]
+    pub corridor: bool,
     /// Titre du rapport.
     #[arg(long, default_value = "match-play")]
     pub label: String,
@@ -268,6 +271,7 @@ pub fn run(a: &MatchPlayArgs) -> Result<()> {
             a.threads.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get())).max(1),
         )
         .build()?;
+    let wide = CellIndex::wide_list(&gf);
     let t1 = Instant::now();
     let obs: Vec<Obs> = pool.install(|| {
         lines
@@ -287,7 +291,13 @@ pub fn run(a: &MatchPlayArgs) -> Result<()> {
                 let xy: Vec<P2> = line.iter().map(|p| fr.xy(p[0], p[1])).collect();
                 let s: Vec<(f64, f64)> = dp(&xy, 5.0).iter().map(|p| fr.latlon(*p)).collect();
                 let t = Instant::now();
-                let out = fit_line(&gf, &idx, *view, &s, &|| false);
+                let out = if a.corridor {
+                    let own =
+                        LineIndex::build(&gf, &wide, &s, INDEX_RADIUS_M, &|| false).expect("pas d'arrêt");
+                    fit_line(&gf, &own, *view, &s, &|| false)
+                } else {
+                    fit_line(&gf, &idx, *view, &s, &|| false)
+                };
                 o.ms = t.elapsed().as_secs_f64() * 1000.0;
                 let f = match out {
                     FitOutcome::Fitted(f) => f,

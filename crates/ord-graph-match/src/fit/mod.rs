@@ -138,6 +138,10 @@ pub struct Fitted {
     pub flags: Vec<FitFlag>,
 }
 
+/// Rayon à donner à un [`crate::LineIndex`] bâti sur la ligne **reçue** : l'appariement cherche autour de la ligne
+/// simplifiée, à [`SIMPLIFY_M`] d'elle au plus.
+pub const INDEX_RADIUS_M: f64 = CANDIDATE_RADIUS_M + SIMPLIFY_M;
+
 /// Issue d'un ajustement.
 #[derive(Clone, Debug)]
 pub enum FitOutcome {

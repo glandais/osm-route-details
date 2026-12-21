@@ -233,6 +233,19 @@ pub struct WideEdge {
     pts: Vec<(i32, i32)>,
 }
 
+impl WideEdge {
+    pub fn edge(&self) -> u32 {
+        self.edge
+    }
+    /// La cellule qui possède l'arête.
+    pub fn owner(&self) -> (u32, u32) {
+        self.owner
+    }
+    pub fn points(&self) -> &[(i32, i32)] {
+        &self.pts
+    }
+}
+
 /// Index par cellule construit à la demande, borné par `cap_bytes` (éviction de la cellule la moins récente).
 ///
 /// Une cellule est construite depuis ses 9 voisines du graphe en gardant les segments dont la boîte la touche.

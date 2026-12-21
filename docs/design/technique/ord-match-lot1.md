@@ -84,3 +84,16 @@ sorte. Métriques `ord_match_duration_seconds`, `ord_match_requests_total`, `ord
 ## 6. Limites connues
 
 Pas de restrictions de virage ni de barrières (ledger `API-294`). Seuils réglés sur la France, VTT à peine représenté.
+
+## 7. Mesures (21 décembre 2026)
+
+`match-play --every 4 --rest 1` (France, 807 traces réelles inversées, 49 911 km) : longueur +0,48 % (médiane +0,43 %, p99
++3,2 %) ; 0,048 % encore à contresens, toujours signalé ; 14,0 % des traces passent à plus de 200 m de la ligne, 0,5 % à plus de
+500 m ; `on_foot` sur 7,8 % des traces, `wrong_way` 2,6 %, `detour` 21 %, `off_network` 29 %. En aller-retour (`--round-trip`),
+aucune trace refusée ni tronquée.
+
+**L'index.** `CellIndex` rebâtit des cellules entières : 1,6 s pour 54 km sur le graphe planète, et le budget dépassé à Tokyo.
+`LineIndex` ne décode que le couloir de la ligne et rend exactement les mêmes résultats (`match-play --corridor`, sortie
+identique hors durées). Service sur la planète, poste de travail chargé par d'autres calculs, `MemoryMax=4G` : 54 km en 0,31 s
+(médiane) et 0,54 s au plus à chaud ; Paris, Londres, Tokyo, Milan (30 à 45 km) de 0,27 à 0,54 s ; huit demandes simultanées
+servies en 1,5 s ; moins de 10 Mo de mémoire anonyme en plus.
