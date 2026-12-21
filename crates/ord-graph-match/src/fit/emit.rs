@@ -104,7 +104,8 @@ impl Out<'_> {
         let Some((tag, from)) = open.take() else { return };
         let (kind, added) = match tag {
             Tag::Detour(i) => (FlagKind::Detour, Some(tags.added[i as usize])),
-            Tag::OnFoot(i) => (FlagKind::OnFoot, Some(tags.added[i as usize])),
+            // Sans chemin légal, aucun détour évité à annoncer.
+            Tag::OnFoot(i) => (FlagKind::OnFoot, Some(tags.added[i as usize]).filter(|a| *a > 0.0)),
             Tag::Wrong(_) => (FlagKind::WrongWay, None),
             Tag::None => return,
         };

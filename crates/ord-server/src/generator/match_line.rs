@@ -69,7 +69,8 @@ pub struct MatchRequestV1 {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct MatchFlagV1 {
     /// Open list, handle an unknown value as a warning: `on_foot` (a one-way stretch ridden against its direction
-    /// because going around costs too much), `wrong_way` (the same, no legal path at all), `off_network` (no way under the
+    /// of 200 m at most, because going around costs too much or no legal path exists), `wrong_way` (a longer one,
+    /// no legal path at all), `off_network` (no way under the
     /// line, or pieces that cannot be joined: the stretch is returned as received), `detour` (a legal path clearly longer
     /// or farther than the line: more than 300 m added, or more than 200 m away).
     pub kind: String,
@@ -78,7 +79,7 @@ pub struct MatchFlagV1 {
     pub to: u32,
     /// Length of the stretch in the returned line, in metres.
     pub length_m: f64,
-    /// `detour`: the length added, in metres; `on_foot`: the detour avoided. Absent otherwise.
+    /// `detour`: the length added, in metres; `on_foot`: the detour avoided, when there is a legal one. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added_m: Option<f64>,
 }

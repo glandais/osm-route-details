@@ -3354,7 +3354,7 @@
               "null"
             ],
             "format": "double",
-            "description": "`detour`: the length added, in metres; `on_foot`: the detour avoided. Absent otherwise."
+            "description": "`detour`: the length added, in metres; `on_foot`: the detour avoided, when there is a legal one. Absent otherwise."
           },
           "from": {
             "type": "integer",
@@ -3364,7 +3364,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "Open list, handle an unknown value as a warning: `on_foot` (a one-way stretch ridden against its direction\nbecause going around costs too much), `wrong_way` (the same, no legal path at all), `off_network` (no way under the\nline, or pieces that cannot be joined: the stretch is returned as received), `detour` (a legal path clearly longer\nor farther than the line: more than 300 m added, or more than 200 m away)."
+            "description": "Open list, handle an unknown value as a warning: `on_foot` (a one-way stretch ridden against its direction\nof 200 m at most, because going around costs too much or no legal path exists), `wrong_way` (a longer one,\nno legal path at all), `off_network` (no way under the\nline, or pieces that cannot be joined: the stretch is returned as received), `detour` (a legal path clearly longer\nor farther than the line: more than 300 m added, or more than 200 m away)."
           },
           "length_m": {
             "type": "number",

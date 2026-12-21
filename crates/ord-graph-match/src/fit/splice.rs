@@ -254,10 +254,13 @@ fn mark_forbidden(ctx: &Ctx<'_>, w: &[Leg], tags: &mut Tags, added: f64, make: f
     out
 }
 
-/// La fenêtre telle quelle : aux premières passes on la laisse pour la suivante, à la dernière elle est à contresens.
+/// La fenêtre telle quelle : aux premières passes on la laisse pour la suivante ; à la dernière, sans chemin légal, un
+/// passage de [`FOOT_MAX_FORBIDDEN_M`] au plus se fait à pied (sans détour à annoncer), un plus long est à contresens.
 fn keep(ctx: &Ctx<'_>, w: &[Leg], ps: &Pass, tags: &mut Tags) -> Vec<Leg> {
     if ps.last {
-        mark_forbidden(ctx, w, tags, 0.0, Tag::Wrong)
+        let forb_m: f64 = w.iter().filter(|l| ctx.forbidden(l)).map(Leg::len).sum();
+        let make = if forb_m <= FOOT_MAX_FORBIDDEN_M { Tag::OnFoot } else { Tag::Wrong };
+        mark_forbidden(ctx, w, tags, 0.0, make)
     } else {
         w.to_vec()
     }
@@ -329,15 +332,18 @@ fn solve(
     let dev = pts.iter().map(|p| dist_to_polyline(*p, &tube.line)).fold(0.0, f64::max);
     let mut back_dev = 0.0f64;
     densify(&tube.line, (win_len / 300.0).max(10.0), |p| back_dev = back_dev.max(dist_to_polyline(p, &pts)));
+    // Passage court au détour trop long : jamais accepté par une première passe, la dernière tranche avec sa marge.
+    let foot = forb_m <= FOOT_MAX_FORBIDDEN_M && added > FOOT_MIN_ADDED_M && added > FOOT_RATIO * forb_m;
     if !ps.last {
-        if added > ps.cap_add
+        if foot
+            || added > ps.cap_add
             || back_dev > DETOUR_DEVIATION_M
             || uturn(prev.as_ref(), f.legs.first())
             || uturn(f.legs.last(), next.as_ref())
         {
             return Ok(w.to_vec());
         }
-    } else if forb_m <= FOOT_MAX_FORBIDDEN_M && added > FOOT_MIN_ADDED_M && added > FOOT_RATIO * forb_m {
+    } else if foot {
         return Ok(mark_forbidden(ctx, w, tags, added, Tag::OnFoot));
     }
     // Un détour déjà marqué par une passe précédente et repris dans cette fenêtre : ses mètres s'ajoutent.

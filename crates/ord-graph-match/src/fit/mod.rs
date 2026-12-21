@@ -119,7 +119,7 @@ pub struct FitFlag {
     pub to: u32,
     /// Longueur du passage dans la ligne rendue, m.
     pub length_m: f64,
-    /// Longueur ajoutée (`Detour`) ou détour évité (`OnFoot`), m ; absent sinon.
+    /// Longueur ajoutée (`Detour`) ou détour évité (`OnFoot`, absent s'il n'y a pas de chemin légal), m ; absent sinon.
     pub added_m: Option<f64>,
 }
 
@@ -181,6 +181,10 @@ fn fit_inner(
         lat1 = lat1.max(p.0);
         lon0 = lon0.min(p.1);
         lon1 = lon1.max(p.1);
+    }
+    // Une ligne à cheval sur l'antiméridien n'a pas de repère plan : l'étaler demanderait des milliards de points.
+    if lon1 - lon0 > 180.0 {
+        return Ok(None);
     }
     let fr = Frame::new((lat0 + lat1) / 2.0, (lon0 + lon1) / 2.0);
     let mut pts: Vec<P2> = line.iter().map(|p| fr.xy(p.0, p.1)).collect();

@@ -331,16 +331,60 @@ fn a_short_forbidden_stretch_with_a_long_detour_is_kept_and_flagged_on_foot() {
 }
 
 #[test]
-fn without_any_legal_path_the_forbidden_stretch_is_kept_and_flagged_wrong_way() {
+fn without_any_legal_path_a_short_stretch_is_on_foot_with_no_detour_to_tell() {
     let dir = tempfile::tempdir().unwrap();
     let gf = short_one_way(false).build(dir.path());
     let path = [(400.0, 0.0), (-300.0, 0.0)];
     let f = fitted(&gf, &line(&path, 20.0));
     check_invariants(&f);
-    assert_eq!(kinds(&f), vec![FlagKind::WrongWay], "{:?}", f.flags);
+    assert_eq!(kinds(&f), vec![FlagKind::OnFoot], "{:?}", f.flags);
     assert!((f.flags[0].length_m - 100.0).abs() < 3.0);
     assert!(f.flags[0].added_m.is_none());
     assert!(max_off(&f, &path) < 1.0);
+}
+
+#[test]
+fn without_any_legal_path_a_long_stretch_is_flagged_wrong_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut m = Map::new();
+    m.node(1, -300.0, 0.0).node(2, 0.0, 0.0).node(3, 300.0, 0.0).node(4, 600.0, 0.0);
+    m.way(&[1, 2], RES).way(&[2, 3], ONEWAY).way(&[3, 4], RES);
+    let gf = m.build(dir.path());
+    let path = [(600.0, 0.0), (-300.0, 0.0)];
+    let f = fitted(&gf, &line(&path, 20.0));
+    check_invariants(&f);
+    assert_eq!(kinds(&f), vec![FlagKind::WrongWay], "{:?}", f.flags);
+    assert!((f.flags[0].length_m - 300.0).abs() < 3.0);
+    assert!(f.flags[0].added_m.is_none());
+    assert!(max_off(&f, &path) < 1.0);
+}
+
+/// Le détour (≈ 400 m ajoutés) passerait à la troisième passe : la règle « à pied » l'emporte.
+#[test]
+fn a_medium_detour_around_a_short_forbidden_stretch_is_on_foot_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut m = Map::new();
+    m.node(1, -300.0, 0.0).node(2, 0.0, 0.0).node(3, 60.0, 0.0).node(4, 360.0, 0.0);
+    m.node(5, 0.0, 200.0).node(6, 60.0, 200.0);
+    m.way(&[1, 2], RES).way(&[2, 3], ONEWAY).way(&[3, 4], RES).way(&[3, 6, 5, 2], RES);
+    let gf = m.build(dir.path());
+    let path = [(360.0, 0.0), (-300.0, 0.0)];
+    let f = fitted(&gf, &line(&path, 20.0));
+    check_invariants(&f);
+    assert_eq!(kinds(&f), vec![FlagKind::OnFoot], "{:?}", f.flags);
+    let added = f.flags[0].added_m.unwrap();
+    assert!((added - 400.0).abs() < 10.0, "{added}");
+    assert!(max_off(&f, &path) < 1.0);
+}
+
+#[test]
+fn a_line_across_the_antimeridian_matches_nothing_and_costs_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let gf = short_one_way(false).build(dir.path());
+    let idx = SegIndex::build(&gf);
+    let l: Vec<(f64, f64)> = (0..10_000).map(|i| (47.0, if i % 2 == 0 { 179.99 } else { -179.99 })).collect();
+    let out = fit_line(&gf, &idx, ViewKind::Road, &l, &|| false);
+    assert!(matches!(out, FitOutcome::NothingMatched));
 }
 
 #[test]

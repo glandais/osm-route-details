@@ -12,8 +12,8 @@ Réponse : `graph_id`, `polyline` (précision 6), `distance_m`, `offroad_m`, `un
 `/v1/router/route`), `flags[]` : `kind`, `from`, `to` (indices de points de `polyline`, bornes comprises), `length_m`,
 `added_m`. Triés par `from`. `kind` est une liste ouverte :
 
-- `on_foot` : passage à contresens gardé, parce que le contourner coûterait trop (§4).
-- `wrong_way` : passage à contresens gardé faute de tout chemin légal.
+- `on_foot` : passage à contresens de 200 m au plus gardé, parce que le contourner coûterait trop ou est impossible (§4).
+- `wrong_way` : passage plus long gardé faute de tout chemin légal.
 - `off_network` : aucune voie sous la ligne, ou morceaux impossibles à relier ; la portion est **rendue telle que reçue**.
 - `detour` : chemin légal nettement plus long ou éloigné (plus de 300 m ajoutés, ou plus de 200 m d'écart à la ligne).
 
@@ -66,10 +66,11 @@ Quatre passes, chacune sur le résultat de la précédente : marge et ajout acce
 morceau de la fenêtre : un point de la fenêtre à plus de 200 m du nouveau chemin (écart inverse, en plus de l'écart du chemin à la
 fenêtre). À la dernière passe, cet écart inverse de plus de 200 m est lui aussi un `detour`.
 
-**À pied**, à la dernière passe : si la fenêtre a 200 m interdits au plus et que le détour ajoute plus de 300 m et plus de trois
-fois l'interdit, la fenêtre est gardée telle quelle et ses suites interdites portent `on_foot` (3,9 % des traces mesurées).
-Aucun chemin : fenêtre gardée, `wrong_way`. Une fenêtre fermée sur elle-même (début = fin) est coupée en deux à son nœud le plus
-éloigné du début qui ne touche pas une arête interdite ; à défaut, gardée et `wrong_way`.
+**À pied** : si la fenêtre a 200 m interdits au plus et que le détour ajoute plus de 300 m et plus de trois fois l'interdit, les
+trois premières passes la laissent et la dernière, qui voit la plus grande marge, la garde telle quelle ; ses suites interdites
+portent `on_foot`. Aucun chemin légal : fenêtre gardée, `on_foot` jusqu'à 200 m interdits (sans `added_m`), `wrong_way` au-delà.
+Une fenêtre fermée sur elle-même (début = fin) est coupée en deux à son nœud le plus
+éloigné du début qui ne touche pas une arête interdite ; à défaut, gardée comme sans chemin légal.
 
 Un bout de morceau posé au milieu d'une arête interdite se traite comme une source (ou un but) à deux sorties : on ne quitte la
 position que dans un sens ouvert.
