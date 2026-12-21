@@ -1,0 +1,76 @@
+# Recaler une trace sur le graphe (`POST /v1/router/match`, api 1.19)
+
+Ledger Pédalons `API-317`, mesures : `docs/research/2026-12-21-inverser-moteur-pedalons.md` du dépôt Pédalons (807 traces de
+validation, 49 909 km). Sert « Inverser » et « Aller-retour » du planificateur : l'appelant envoie la ligne **déjà dans le
+sens voulu**, le service rend une ligne roulable dans ce sens, au plus près de la ligne reçue.
+
+## 1. Contrat
+
+Requête : `polyline` (précision 6), `ride_type`. Champ inconnu refusé, comme `/v1/router/route`. Pas d'en-tête d'équipe.
+
+Réponse : `graph_id`, `polyline` (précision 6), `distance_m`, `offroad_m`, `unpaved` (plages d'indices, règle de
+`/v1/router/route`), `flags[]` : `kind`, `from`, `to` (indices de points de `polyline`, bornes comprises), `length_m`,
+`added_m`. Triés par `from`. `kind` est une liste ouverte :
+
+- `on_foot` : passage à contresens gardé, parce que le contourner coûterait trop (§4).
+- `wrong_way` : passage à contresens gardé faute de tout chemin légal.
+- `off_network` : aucune voie sous la ligne, ou morceaux impossibles à relier ; la portion est **rendue telle que reçue**.
+- `detour` : chemin légal nettement plus long ou éloigné (plus de 300 m ajoutés, ou plus de 200 m d'écart à la ligne).
+
+`length_m` : longueur du passage dans la ligne rendue. `added_m` : longueur ajoutée, pour `detour` ; pour `on_foot`, le détour
+évité ; absent sinon.
+
+Limites (`capabilities.router.match`) : `enabled`, `points_max` (10 000), `length_m_max` (400 000). Corps de 64 Kio au plus.
+Une ligne de moins de deux points distincts, illisible ou hors limites : 400 `invalid_input`, pointeur `/polyline`. Aucun point
+dans la couverture : 422 `out_of_coverage`. Aucune arête appariée : 422 `generation_failed`, raison `route_not_matched`.
+File pleine, budget dépassé, graphe absent : comme `/v1/router/route`, avec la **même file et le même budget**.
+
+## 2. Appariement (`ord-graph-match::fit`)
+
+Viterbi, sens de circulation **ignorés**. Un point tous les 20 m au plus le long de la ligne simplifiée (Douglas-Peucker 5 m).
+Candidats : 8 arêtes au plus, à 15 m au plus (`Near`). Avec `d` la distance au point : émission `(d / 4,5)² / 2` ;
+transition `|réseau − ligne| / 5`, distance réseau par un Dijkstra sans sens dans les seules arêtes candidates, plafonné à
+`3 × pas + 60 m`. États au-delà de `meilleur + 60` abandonnés. Plus aucun candidat, ou aucune transition : rupture, un
+nouveau morceau commence.
+
+Un morceau est une suite d'arêtes entières plus, **au début et à la fin, une position sur une arête** (arête, décalage) :
+la ligne rendue commence et finit en face des bouts de la ligne reçue, jamais au carrefour voisin. Un aller-retour sur une arête
+de moins de 15 m est du bruit et disparaît ; au-delà il est gardé. Déterministe : à coût égal, le plus petit identifiant.
+
+L'appariement existant (`matcher::match_geometry`) ne convient pas : il écarte une ligne à plus de 3 m du réseau.
+
+## 3. Raccords
+
+Entre deux morceaux, le plus court chemin légal s'il ne dépasse pas `1,5 × vol d'oiseau + 300 m`, sans drapeau. Sinon la portion
+reçue entre les deux positions est rendue telle quelle, drapeau `off_network`. De même avant le premier morceau et après le dernier.
+
+## 4. Contournement
+
+Une arête est interdite si son sens n'est pas ouvert au vélo (`fwd_ok` / `bwd_ok`). Pour chaque suite d'arêtes interdites,
+une fenêtre s'étend de `m` mètres de chaque côté (arêtes entières, jamais au-delà des bouts du morceau) ; les fenêtres qui se
+touchent fusionnent. Dijkstra du début à la fin de la fenêtre, sens ouverts seulement. Coût d'une arête : sa longueur ×
+
+- 1 si elle est dans la fenêtre, dans ce sens ;
+- 1,2 si tous ses points sont à 40 m au plus de la fenêtre (la chaussée d'en face, l'autre côté du rond-point), 5 sinon ;
+- et × 3 de plus si `ViewKind::keep` la refuse pour ce type. **Accès `No` ou `Private` hors de la trace : jamais empruntée.**
+
+Quatre passes, chacune sur le résultat de la précédente : marge et ajout accepté de 30 et 60 m, 100 et 150 m, 300 et 500 m,
+600 m sans seuil. Les trois premières refusent un raccord en demi-tour (même arête, sens inverse, à un bout de la fenêtre).
+
+**À pied**, à la dernière passe : si la fenêtre a 200 m interdits au plus et que le détour ajoute plus de 300 m et plus de trois
+fois l'interdit, la fenêtre est gardée telle quelle et ses suites interdites portent `on_foot` (3,9 % des traces mesurées).
+Aucun chemin : fenêtre gardée, `wrong_way`. Une fenêtre fermée sur elle-même (début = fin) est coupée en deux à son nœud le plus
+éloigné du début qui ne touche pas une arête interdite ; à défaut, gardée et `wrong_way`.
+
+Un bout de morceau posé au milieu d'une arête interdite se traite comme une source (ou un but) à deux sorties : on ne quitte la
+position que dans un sens ouvert.
+
+## 5. Bornes et vie privée
+
+`stop()` est lu à chaque point apparié et tous les 1 024 nœuds d'un Dijkstra. Dijkstra plafonné à `3 × fenêtre + 12 km` de coût.
+Rien de la requête n'est journalisé : une ligne avec le type, la bande de longueur, l'issue, la durée et le nombre de drapeaux par
+sorte. Métriques `ord_match_duration_seconds`, `ord_match_requests_total`, `ord_match_flags_total`.
+
+## 6. Limites connues
+
+Pas de restrictions de virage ni de barrières (ledger `API-294`). Seuils réglés sur la France, VTT à peine représenté.
