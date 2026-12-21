@@ -9,6 +9,7 @@ pub mod agg;
 pub mod csv;
 pub mod deposit;
 pub mod doc;
+pub mod fit;
 #[cfg(test)]
 mod fixture;
 pub mod geo;
