@@ -247,6 +247,7 @@ async fn segments_cover_the_route_with_the_bridge() {
     assert_eq!((bridge["from_index"].as_u64(), bridge["to_index"].as_u64()), (Some(1), Some(2)));
     assert_eq!(bridge["surface"], json!({"class": "paved", "source": "tagged"}));
     assert_eq!(bridge["way_kind"], "minor_road");
+    assert_eq!(bridge["road_class"], "residential");
     assert_eq!(bridge["matched"], true);
     // Mapterhorn seul : pas de MNS, le pont est interpolé entre ses sondes de culée.
     assert_eq!(bridge["ele_method"], "interpolated_structure", "{r}");

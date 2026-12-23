@@ -8,7 +8,7 @@
 use ord_domain::street::{PavedGroup, SurfaceTag, TrackType, WayAttrs};
 
 use super::SurfaceDetail::{self, *};
-use super::{SurfaceClass, SurfaceSource, WayKind};
+use super::{RoadClass, SurfaceClass, SurfaceSource, WayKind};
 
 /// Valeurs `kind` (highway) d'un réseau routable ; le reste (pistes, rails…) n'entre pas au graphe.
 pub const ROUTABLE_KINDS: &[&str] = &[
@@ -265,12 +265,19 @@ pub fn way_kind(kind: &str) -> WayKind {
     WAY_KINDS.iter().find(|(k, _)| *k == kind).map_or(WayKind::Unknown, |(_, w)| *w)
 }
 
+/// Classe d'une route motorisée ; `None` pour une piste, un chemin, une voie cyclable, un trottoir ou
+/// une valeur inconnue. Les noms sont ceux d'OSM : la table est l'enum elle-même.
+pub fn road_class(kind: &str) -> Option<RoadClass> {
+    RoadClass::ALL.iter().copied().find(|c| c.as_str() == kind)
+}
+
 /// Texte canonique des tables, pour l'empreinte des règles.
 pub fn canonical() -> String {
     format!(
         "{ROUTABLE_KINDS:?}|{BICYCLE_CLOSED_KINDS:?}|{BICYCLE_YES:?}|{BICYCLE_NO:?}|{FOOTWAY_LIKE:?}|\
          {INFERRED_PAVED:?}|{INFERRED_UNPAVED:?}|{WAY_KINDS:?}|grade1=paved,grade2..5=unpaved|\
          bicycle_no=roads_only|\
-         {RAW_SURFACE:?}|{VALHALLA_PAVED:?}|raw=lowercase,contains,first"
+         {RAW_SURFACE:?}|{VALHALLA_PAVED:?}|raw=lowercase,contains,first|{:?}",
+        RoadClass::ALL
     )
 }

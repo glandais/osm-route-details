@@ -238,7 +238,7 @@ async fn unknown_or_missing_fields_and_other_media_types_are_refused() {
 async fn capabilities_publish_the_match_limits_and_the_contract_describes_the_route() {
     let w = World::new();
     let c = w.send(get("/v1/capabilities")).await.json();
-    assert_eq!(c["api_version"], "1.19");
+    assert_eq!(c["api_version"], ord_server::API_VERSION);
     assert_eq!(
         c["router"]["match"],
         json!({"enabled": true, "points_max": 10_000, "length_m_max": 400_000.0})

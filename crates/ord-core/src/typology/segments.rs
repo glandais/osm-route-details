@@ -7,7 +7,7 @@ use ord_domain::route::PreparedRoute;
 use super::graph::{ClassId, EdgeClass, LineId};
 use super::{RunMatch, StructureKind, TypedRun};
 use crate::classification::{
-    Classified, StructureClass, StructureSource, StructureVerdict, SurfaceClass, SurfaceDetail,
+    Classified, RoadClass, StructureClass, StructureSource, StructureVerdict, SurfaceClass, SurfaceDetail,
     SurfaceSource, WayKind,
 };
 
@@ -35,6 +35,9 @@ pub struct TypedSegment {
     /// Revêtement fin (api 1.6), coupe aussi les segments.
     pub surface_detail: Option<SurfaceDetail>,
     pub way_kind: WayKind,
+    /// Classe de la route (api 1.20). Coupe aussi les segments, mais **après** tout le reste
+    /// ([`split_road_classes`]) : elle n'entre pas dans la clé de fusion.
+    pub road_class: Option<RoadClass>,
     pub matched: bool,
     /// Route fermée au vélo suivie (état « hors graphe », T03 §5.3) : `matched = false`, mais
     /// `structure`, revêtement et `way_kind` de cette route ; avertissement `bicycle_forbidden`.
@@ -94,6 +97,92 @@ fn merge(segs: Vec<TypedSegment>) -> Vec<TypedSegment> {
         match out.last_mut() {
             Some(last) if last.same_key(&s) => last.to_m = s.to_m,
             _ => out.push(s),
+        }
+    }
+    out
+}
+
+/// Portion du parcours et la classe de sa route (`None` : pas une route).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RoadPiece {
+    from_m: f64,
+    to_m: f64,
+    class: Option<RoadClass>,
+}
+
+impl RoadPiece {
+    fn len(&self) -> f64 {
+        self.to_m - self.from_m
+    }
+}
+
+fn merge_roads(pieces: &mut Vec<RoadPiece>) {
+    pieces.dedup_by(|next, last| {
+        let same = last.class == next.class;
+        if same {
+            last.to_m = next.to_m;
+        }
+        same
+    });
+}
+
+/// Coupe les segments de route aux changements de classe (api 1.20), en dernier : recoller les
+/// segments qui ne diffèrent que par `road_class` redonne exactement ceux d'avant, donc ni le
+/// revêtement ni les ouvrages ne dépendent de ce découpage. Un ouvrage n'est jamais coupé. Une portion de moins de
+/// `min_segment_m`, ou qui n'est pas une route (voie courte absorbée par le segment), prend la
+/// classe de sa voisine la plus longue. `roads` est trié et couvre tout le parcours.
+fn split_road_classes(segs: Vec<TypedSegment>, roads: &[RoadPiece], min_segment_m: f64) -> Vec<TypedSegment> {
+    let mut out = Vec::with_capacity(segs.len());
+    for mut s in segs {
+        if !matches!(s.way_kind, WayKind::MajorRoad | WayKind::MinorRoad) {
+            s.road_class = None;
+            out.push(s);
+            continue;
+        }
+        let first = roads.partition_point(|r| r.to_m <= s.from_m);
+        let mut pieces: Vec<RoadPiece> = roads[first..]
+            .iter()
+            .take_while(|r| r.from_m < s.to_m)
+            .map(|r| RoadPiece { from_m: r.from_m.max(s.from_m), to_m: r.to_m.min(s.to_m), ..*r })
+            .collect();
+        merge_roads(&mut pieces);
+        while pieces.len() > 1 {
+            let weak = (0..pieces.len())
+                .filter(|&i| pieces[i].class.is_none() || pieces[i].len() < min_segment_m)
+                .min_by(|&a, &b| pieces[a].len().total_cmp(&pieces[b].len()).then(a.cmp(&b)));
+            let Some(i) = weak else { break };
+            // La voisine la plus longue, celle de gauche à égalité ; une route avant une non-route.
+            let host = [i.checked_sub(1), (i + 1 < pieces.len()).then_some(i + 1)]
+                .into_iter()
+                .flatten()
+                .min_by(|&a, &b| {
+                    let key = |k: usize| (pieces[k].class.is_none(), -pieces[k].len());
+                    let (ka, kb) = (key(a), key(b));
+                    ka.0.cmp(&kb.0).then(ka.1.total_cmp(&kb.1))
+                });
+            let Some(host) = host else { break };
+            pieces[i].class = pieces[host].class;
+            merge_roads(&mut pieces);
+        }
+        // Un ouvrage reste un seul segment : la classe dominante, la première à égalité.
+        if s.structure != StructureClass::Ground {
+            let length = |c: Option<RoadClass>| -> f64 {
+                pieces.iter().filter(|p| p.class == c).map(RoadPiece::len).sum()
+            };
+            s.road_class = pieces
+                .iter()
+                .map(|p| p.class)
+                .reduce(|best, c| if length(c) > length(best) { c } else { best })
+                .flatten();
+            out.push(s);
+            continue;
+        }
+        for p in pieces {
+            let mut part = s.clone();
+            part.from_m = p.from_m;
+            part.to_m = p.to_m;
+            part.road_class = p.class;
+            out.push(part);
         }
     }
     out
@@ -178,6 +267,7 @@ pub fn build_segments(
                 surface_source: c.surface_source,
                 surface_detail: c.surface_detail,
                 way_kind: c.way_kind,
+                road_class: c.road_class,
                 matched,
                 off_graph,
                 unmatched_reason,
@@ -186,6 +276,9 @@ pub fn build_segments(
             }
         })
         .collect();
+    // Classe de route tronçon par tronçon, relue une fois les segments arrêtés.
+    let roads: Vec<RoadPiece> =
+        raw.iter().map(|s| RoadPiece { from_m: s.from_m, to_m: s.to_m, class: s.road_class }).collect();
     let mut segs = merge(raw);
     loop {
         let short = (0..segs.len())
@@ -217,6 +310,7 @@ pub fn build_segments(
         segs[i] = absorbed;
         segs = merge(segs);
     }
+    let mut segs = split_road_classes(segs, &roads, min_segment_m);
     // Indices client des points d'entrée qui encadrent chaque segment.
     let inputs = InputIndex::new(route);
     for s in &mut segs {

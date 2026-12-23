@@ -3,7 +3,7 @@
 //! Les `///` des types sérialisés sont recopiés dans le contrat OpenAPI : ils sont en anglais.
 
 use ord_core::classification::{
-    StructureClass, StructureSource, SurfaceClass, SurfaceDetail, SurfaceSource, WayKind,
+    RoadClass, StructureClass, StructureSource, SurfaceClass, SurfaceDetail, SurfaceSource, WayKind,
 };
 use ord_core::elevation::BreakpointReason;
 use ord_core::{Rules, RULES_VERSION};
@@ -367,6 +367,8 @@ pub struct EnumCatalog {
     /// `surface.detail` values (api 1.6, open list).
     pub surface_detail: Vec<&'static str>,
     pub way_kind: Vec<&'static str>,
+    /// `segments[].road_class` values (api 1.20, open list).
+    pub road_class: Vec<&'static str>,
     pub ele_method: Vec<&'static str>,
     pub terrain_origin: Vec<TerrainOrigin>,
     pub point_origin: Vec<&'static str>,
@@ -405,6 +407,7 @@ impl EnumCatalog {
             surface_source: SurfaceSource::ALL.iter().map(|s| s.as_str()).collect(),
             surface_detail: SurfaceDetail::ALL.iter().map(|s| s.as_str()).collect(),
             way_kind: WayKind::ALL.iter().map(|s| s.as_str()).collect(),
+            road_class: RoadClass::ALL.iter().map(|s| s.as_str()).collect(),
             ele_method: vec!["dem", "dsm_deck", "interpolated_structure", "gap_filled", "none"],
             terrain_origin: TerrainOrigin::ALL.to_vec(),
             point_origin: vec!["input", "inserted"],

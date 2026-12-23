@@ -3,7 +3,7 @@
 Microservice Rust : en entrée un parcours, en sortie l'**élévation** et la **typologie**
 (structure : sol / pont / tunnel ; revêtement : classe et détail) le long du parcours.
 
-Code : MVP et V1 réalisés, règles `2026.11.13`, API `1.8` (contrat
+Code : MVP et V1 réalisés, règles `2026.12.1`, API `1.8` (contrat
 [`contract/openapi.json`](contract/openapi.json)). `POST /v1/route-details` rend le profil
 d'élévation (IGN LiDAR HD en France, repli Mapterhorn point par point, GLO-30 ailleurs), la
 typologie appariée sur les tuiles VersaTiles shortbread@1.1 (classe, revêtement et revêtement fin

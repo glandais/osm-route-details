@@ -177,6 +177,7 @@ fn segment(from_m: f64, to_m: f64, surface: SurfaceClass) -> TypedSegment {
         surface_source: SurfaceSource::Tagged,
         surface_detail: None,
         way_kind: WayKind::MinorRoad,
+        road_class: None,
         matched: true,
         off_graph: false,
         unmatched_reason: None,
