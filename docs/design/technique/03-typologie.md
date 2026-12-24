@@ -470,6 +470,7 @@ Valhalla repris par osm-surface (`os:src/valhalla.rs:396-458`, `os:README.md:100
 | surface 3 | highway motorway…residential, `*_link`, living_street, service, road, busway, cycleway, steps → paved ; track, path, footway, pedestrian, bridleway, sidewalk, crossing → unpaved ; source `inferred_highway` |
 | surface 4 | sinon unknown / `none` |
 | `way_kind` | motorway, trunk, primary, secondary, tertiary (+ link) → major_road ; unclassified, residential, living_street, service, road, busway → minor_road ; track → track ; path, bridleway → path ; cycleway → cycleway ; footway, pedestrian, sidewalk, crossing → footway ; steps → steps ; autre → unknown (exploration 02 §9) |
+| `road_class` | la valeur de `kind` elle-même quand `way_kind` est `major_road` ou `minor_road`, sinon absente (règles 2026.12.1, api 1.20) |
 | `level_of` | §4.2 ; `layer` pris en compte seulement si `caps.layer` |
 
 `surface.detail` (règles 2026.11.13, api 1.6) vient de la même entrée de `RAW_SURFACE` que la classe,
@@ -552,7 +553,11 @@ extérieure de plus de 40 m ; T04 §4.3 bis.
    tunnel), `matched = false`, `off_graph = true`.
 2. Clé de coupe (doc 02 §4.3) : `structure`, `structure_source`, `surface.class`, `surface.source`,
    `way_kind`, `matched`, `off_graph`, **et** l'élément d'ouvrage (`ElementId`) ; ni `ele_method` ni
-   l'origine du terrain ne coupent.
+   l'origine du terrain ne coupent. `road_class` (api 1.20) n'est **pas** dans cette clé : elle coupe
+   les segments de route au sol **après** l'absorption (étape 3), pour que deux classes de moins de
+   20 m bout à bout ne fassent pas disparaître un revêtement que leur somme garde. Une portion de
+   moins de 20 m prend la classe de sa voisine la plus longue ; un ouvrage n'est jamais coupé et
+   porte sa classe dominante.
 3. Absorption : un tronçon **au sol apparié** de moins de `min_segment_m` = **20 m** (`MIN_SPAN_M`
    de tribly, `os:src/tribly.rs:14`) est absorbé par le voisin le plus long ; jamais un ouvrage, ni un
    changement de `matched` (sinon on fabrique de l'appariement).

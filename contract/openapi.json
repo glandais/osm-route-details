@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "version": "1.19"
+    "version": "1.20"
   },
   "paths": {
     "/health/live": {
@@ -2551,6 +2551,7 @@
           "surface_source",
           "surface_detail",
           "way_kind",
+          "road_class",
           "ele_method",
           "terrain_origin",
           "point_origin",
@@ -2614,6 +2615,13 @@
             "items": {
               "$ref": "#/components/schemas/Profile"
             }
+          },
+          "road_class": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`segments[].road_class` values (api 1.20, open list)."
           },
           "sampling_modes": {
             "type": "array",
@@ -4528,6 +4536,23 @@
           "mtb"
         ]
       },
+      "RoadClassV1": {
+        "type": "string",
+        "description": "OSM `highway` class of a road (api 1.20), links filed under their class.",
+        "enum": [
+          "motorway",
+          "trunk",
+          "primary",
+          "secondary",
+          "tertiary",
+          "unclassified",
+          "residential",
+          "living_street",
+          "service",
+          "road",
+          "busway"
+        ]
+      },
       "RouteDetailsRequestV1": {
         "type": "object",
         "description": "Body of `POST /v1/route-details`: exactly one of `points` or `polyline`.",
@@ -5075,6 +5100,17 @@
             "propertyNames": {
               "type": "string"
             }
+          },
+          "road_class": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoadClassV1",
+                "description": "Only on a road (`way_kind` `major_road` or `minor_road`, api 1.20): a hint of how much motor\ntraffic to expect, not a count. Segments also split on a change of `road_class`; joining\nthe segments that differ by nothing else gives those of api 1.19. Open list."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "structure": {
             "$ref": "#/components/schemas/StructureV1"

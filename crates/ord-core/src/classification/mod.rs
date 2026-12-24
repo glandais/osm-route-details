@@ -118,6 +118,24 @@ public_enum!(
     }
 );
 public_enum!(
+    /// `segments[].road_class` (api 1.20) : classe `highway` d'OSM d'une route ouverte aux moteurs
+    /// (`way_kind` `major_road` ou `minor_road`), bretelles rangées avec leur classe. C'est l'indice
+    /// de trafic que la source porte, pas un comptage : le seuil appartient au client.
+    RoadClass {
+        Motorway => "motorway",
+        Trunk => "trunk",
+        Primary => "primary",
+        Secondary => "secondary",
+        Tertiary => "tertiary",
+        Unclassified => "unclassified",
+        Residential => "residential",
+        LivingStreet => "living_street",
+        Service => "service",
+        Road => "road",
+        Busway => "busway",
+    }
+);
+public_enum!(
     /// `structure_source` : au MVP, tout ouvrage est `osm`.
     StructureSource { Osm => "osm", Heuristic => "heuristic", OsmHeuristic => "osm_heuristic" }
 );
@@ -132,6 +150,8 @@ pub struct Classified {
     /// Revêtement fin (api 1.6) : seulement depuis un tag brut reconnu.
     pub surface_detail: Option<SurfaceDetail>,
     pub way_kind: WayKind,
+    /// Seulement sur une route (`way_kind` `major_road` ou `minor_road`, api 1.20).
+    pub road_class: Option<RoadClass>,
     /// Trottoir, escalier ou rue piétonne : malus d'émission du HMM (T03 §5.2, `footway_cost`).
     pub footway_like: bool,
 }
@@ -145,6 +165,7 @@ impl Classified {
         surface_source: SurfaceSource::None,
         surface_detail: None,
         way_kind: WayKind::Unknown,
+        road_class: None,
         footway_like: false,
     };
 }
@@ -179,6 +200,7 @@ pub fn classify(a: &WayAttrs, caps: &SchemaCapabilities) -> Classified {
         surface_source,
         surface_detail,
         way_kind: tables::way_kind(kind),
+        road_class: tables::road_class(kind),
         footway_like: tables::FOOTWAY_LIKE.contains(&kind),
     }
 }

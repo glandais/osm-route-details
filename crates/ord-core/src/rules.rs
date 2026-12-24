@@ -52,7 +52,9 @@ use serde::Serialize;
 // tournant reste apparié (plus de plage non appariée ni de doute `UnmatchedAdjacent`).
 // 2026.11.13 : revêtement fin `surface.detail` (api 1.6), troisième colonne de `RAW_SURFACE` ;
 // entrées `woodchips` et `fine_gravel` devant `wood` et `gravel`, surface Valhalla inchangée.
-pub const RULES_VERSION: &str = "2026.11.13";
+// 2026.12.1 : classe de route `road_class` (api 1.20) ; les segments se coupent aussi sur elle, en
+// dernier : revêtement, ouvrages et points de rupture inchangés.
+pub const RULES_VERSION: &str = "2026.12.1";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Rules {
@@ -561,6 +563,6 @@ mod tests {
             hash ^= u64::from(b);
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
-        assert_eq!((RULES_VERSION, format!("{hash:016x}")), ("2026.11.13", "4e0b645955ddacab".to_owned()));
+        assert_eq!((RULES_VERSION, format!("{hash:016x}")), ("2026.12.1", "c5317be6d314b645".to_owned()));
     }
 }

@@ -172,6 +172,7 @@ d'une sous-plage se lit dans les cumuls `gain_cum_m` / `loss_cum_m` (api 1.5).
 | `surface.detail` | Revêtement fin (api 1.6) : `asphalt`, `concrete`, `paving_stones`, `sett`, `cobblestone`, `compacted`, `fine_gravel`, `gravel`, `dirt`, `sand`, `grass`, `wood`, `rock`. Liste **ouverte** (§6). Rempli seulement depuis un tag OSM `surface` brut que le service reconnaît (`surface.source: tagged`), jamais déduit : **absent** sans tag, sur un tag sans matière (`paved`, `unpaved`, `pavement`), sur une valeur rare (`metal`, revêtements synthétiques) ou non reconnue, et quand la source ne fournit que le regroupement revêtu / non revêtu (`capabilities.data.surface_detail: false`). Chaque valeur implique une seule classe : les cinq premières sont `paved`, les autres `unpaved` (`wood` suit Valhalla : passerelles et platelages non revêtus). Correspondance des tags dans T03 §7. |
 | `surface.source` | `tagged`, `inferred_tracktype`, `inferred_highway`, `none`. |
 | `way_kind` | `major_road`, `minor_road`, `track`, `path`, `cycleway`, `footway`, `steps`, `unknown`. |
+| `road_class` | Classe `highway` d'OSM d'une route (api 1.20) : `motorway`, `trunk`, `primary`, `secondary`, `tertiary` (`major_road`), `unclassified`, `residential`, `living_street`, `service`, `road`, `busway` (`minor_road`) ; bretelles rangées avec leur classe. Liste **ouverte**. **Absent** sur toute autre voie et sur une portion sans typologie. C'est un indice du trafic à attendre, pas un comptage : le regroupement en niveaux appartient au client. |
 | `matched` | `false` sur une portion non appariée. En V1, un ouvrage détecté par l'heuristique seule sur une portion non appariée est un segment `structure: bridge` ou `tunnel`, `structure_source: heuristic`, `matched: false`, revêtement et `way_kind` à `unknown` : `matched: false` n'implique donc pas `structure: unknown`. Depuis l'api 1.1, une portion qui suit une voie **fermée au vélo** (autoroute, trunk, route `bicycle=no`…) reste `matched: false` (elle n'est pas sur le réseau vélo) mais porte `structure`, `surface` et `way_kind` de cette voie, avec les avertissements `unmatched_range` et `bicycle_forbidden` ; un pont ou un tunnel de cette voie n'est pas corrigé. |
 | `unmatched_reason` | Seulement si `matched: false` (api 1.7) : `closed_to_bicycles` (voie fermée au vélo suivie, avertissement `bicycle_forbidden`), `off_network` (pas de rue du réseau vélo à portée : voie absente des tuiles, trace aberrante), `no_data` (tuiles de rues absentes ou en panne). |
 | `ele_method` | Méthode d'élévation dominante sur le tronçon. |
@@ -179,7 +180,7 @@ d'une sous-plage se lit dans les cumuls `gain_cum_m` / `loss_cum_m` (api 1.5).
 | `osm` | Seulement avec `debug` : attributs bruts de la source. |
 
 Un nouveau segment commence dès que l'un de ces attributs change : `structure`, `structure_source`,
-`surface.class`, `surface.detail` (api 1.6), `surface.source`, `way_kind`, `matched`, `unmatched_reason` (api 1.7), ainsi qu'à chaque extrémité d'ouvrage (deux
+`surface.class`, `surface.detail` (api 1.6), `surface.source`, `way_kind`, `matched`, `unmatched_reason` (api 1.7), `road_class` (api 1.20, au sol seulement), ainsi qu'à chaque extrémité d'ouvrage (deux
 ponts contigus restent deux segments, mais forment une seule entrée de `summary.structures[]`). Un
 changement de `ele_method` ou d'origine du terrain seul ne coupe pas.
 
@@ -528,7 +529,10 @@ clé d'idempotence ne changent (l'option fait partie de la requête). `1.8` (202
 `enums.access` dans `/v1/capabilities` ; rien d'autre ne change dans la réponse. `1.18` ajoute
 l'option `named_features` et `named_features[]` (§4.3 ter), `meta.data_versions.named_features`,
 l'avertissement `named_features_unavailable`, `defaults.named_features` et `named_features` dans
-`/v1/capabilities` ; sans l'option, rien ne change.
+`/v1/capabilities` ; sans l'option, rien ne change. `1.20` ajoute `segments[].road_class` (§4.3) et
+`enums.road_class` dans `/v1/capabilities`. Les segments se coupent aussi sur un changement de
+classe : recoller ceux qui ne diffèrent que par elle redonne ceux de la 1.19, hors `ele_*` et
+`grade_pct`, propres à chaque segment. Ni les points, ni `summary` ne changent.
 
 Règles d'évolution à l'intérieur de la v1 :
 

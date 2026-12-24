@@ -3,6 +3,17 @@
 Ce fichier commence à la version 1.10.0 (lot 4, 3b). Pour les versions antérieures, voir les notes de conception sous
 `docs/design/technique/` (`ord-loops-lot2.md` à `ord-loops-lot6*.md`) et l'historique git.
 
+## 1.21.0 (API 1.20)
+
+Classe de route par segment (ledger Pédalons `OPS-103`) : Pédalons distingue, sur l'asphalte, les routes selon le trafic à
+attendre. Les tuiles portaient déjà la classe OSM, `way_kind` n'en gardait que deux groupes et rangeait `tertiary` avec
+`primary`.
+
+- `segments[].road_class` sur `POST /v1/route-details`, en `full` comme en `fast` : la classe `highway` d'OSM sur une route
+  (`major_road` ou `minor_road`), absente ailleurs. Liste ouverte, annoncée par `capabilities.enums.road_class`.
+- Les segments se coupent aussi sur un changement de classe (portions de 20 m au moins, jamais un ouvrage). Revêtement,
+  ouvrages, points de rupture et `summary` ne changent pas. Règles `2026.12.1`.
+
 ## 1.20.0 (API 1.19)
 
 Recalage d'une ligne sur le graphe (ledger Pédalons `API-317`, note `docs/design/technique/ord-match-lot1.md`) : « Inverser » et

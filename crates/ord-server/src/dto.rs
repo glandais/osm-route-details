@@ -9,7 +9,7 @@ use std::fmt;
 
 use ord_core::assemble::{ReportEdge, ReportSegment, RouteReport, Status};
 use ord_core::classification::{
-    StructureClass, StructureSource, SurfaceClass, SurfaceDetail, SurfaceSource, WayKind,
+    RoadClass, StructureClass, StructureSource, SurfaceClass, SurfaceDetail, SurfaceSource, WayKind,
 };
 use ord_core::elevation::fusion::{CorrectionStatus, OutcomeMethod};
 use ord_core::elevation::{BreakpointReason, EleMethod, PointOrigin};
@@ -473,6 +473,41 @@ pub enum WayKindV1 {
     Unknown,
 }
 
+/// OSM `highway` class of a road (api 1.20), links filed under their class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RoadClassV1 {
+    Motorway,
+    Trunk,
+    Primary,
+    Secondary,
+    Tertiary,
+    Unclassified,
+    Residential,
+    LivingStreet,
+    Service,
+    Road,
+    Busway,
+}
+
+impl From<RoadClass> for RoadClassV1 {
+    fn from(v: RoadClass) -> Self {
+        match v {
+            RoadClass::Motorway => Self::Motorway,
+            RoadClass::Trunk => Self::Trunk,
+            RoadClass::Primary => Self::Primary,
+            RoadClass::Secondary => Self::Secondary,
+            RoadClass::Tertiary => Self::Tertiary,
+            RoadClass::Unclassified => Self::Unclassified,
+            RoadClass::Residential => Self::Residential,
+            RoadClass::LivingStreet => Self::LivingStreet,
+            RoadClass::Service => Self::Service,
+            RoadClass::Road => Self::Road,
+            RoadClass::Busway => Self::Busway,
+        }
+    }
+}
+
 impl From<StructureClass> for StructureV1 {
     fn from(v: StructureClass) -> Self {
         match v {
@@ -558,6 +593,11 @@ pub struct SegmentV1 {
     pub structure_source: Option<StructureSourceV1>,
     pub surface: SurfaceV1,
     pub way_kind: WayKindV1,
+    /// Only on a road (`way_kind` `major_road` or `minor_road`, api 1.20): a hint of how much motor
+    /// traffic to expect, not a count. Segments also split on a change of `road_class`; joining
+    /// the segments that differ by nothing else gives those of api 1.19. Open list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub road_class: Option<RoadClassV1>,
     /// `false` on a stretch not matched on the bicycle street network. Since api 1.1, a stretch
     /// that follows a way closed to bicycles (motorway, trunk, `bicycle=no` road...) stays
     /// `false` but carries the `structure`, `surface` and `way_kind` of that way, with the
@@ -642,6 +682,7 @@ fn segment_dto(s: &ReportSegment) -> SegmentV1 {
             source: t.surface_source.into(),
         },
         way_kind: t.way_kind.into(),
+        road_class: t.road_class.map(Into::into),
         matched: t.matched,
         unmatched_reason: t.unmatched_reason.map(Into::into),
         ele_method: s.ele_method.into(),

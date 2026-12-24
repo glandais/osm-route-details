@@ -11,7 +11,10 @@ use ord_domain::LatLon;
 
 use super::*;
 use crate::classification::tests::{caps, way};
-use crate::classification::{StructureClass, SurfaceClass, SurfaceSource, WayKind};
+use crate::classification::{
+    GroupRef, RoadClass, StructureClass, StructureSource, StructureVerdict, SurfaceClass, SurfaceSource,
+    WayKind,
+};
 use crate::prepare::prepare;
 use crate::rules::TypologyRules;
 
@@ -101,6 +104,7 @@ impl TypedSegment {
     fn same_key_pub(&self, o: &Self) -> bool {
         (self.structure, self.surface_class, self.surface_source, self.way_kind, self.matched, self.element)
             == (o.structure, o.surface_class, o.surface_source, o.way_kind, o.matched, o.element)
+            && self.road_class == o.road_class
     }
 }
 
@@ -217,6 +221,93 @@ fn short_ground_pieces_are_absorbed() {
     assert_eq!(segs.len(), 1, "{segs:?}");
     assert_eq!(segs[0].way_kind, WayKind::MinorRoad);
     assert_eq!((segs[0].from_index, segs[0].to_index), (0, 1));
+}
+
+fn paved(kind: &str) -> WayAttrs {
+    with_surface(kind, PavedGroup::Paved)
+}
+
+fn roads(segs: &[TypedSegment]) -> Vec<(Option<RoadClass>, i64)> {
+    segs.iter().map(|s| (s.road_class, s.len().round() as i64)).collect()
+}
+
+#[test]
+fn a_change_of_road_class_splits_the_road() {
+    // Trois `major_road` puis une `minor_road` : même revêtement, quatre classes.
+    let net = Net::new()
+        .add(paved("primary"), &[(0.0, 0.0), (200.0, 0.0)])
+        .add(paved("secondary"), &[(200.0, 0.0), (400.0, 0.0)])
+        .add(paved("tertiary"), &[(400.0, 0.0), (600.0, 0.0)])
+        .add(paved("unclassified"), &[(600.0, 0.0), (800.0, 0.0)]);
+    let (segs, _) = run(net, &[(0.0, 0.0), (800.0, 0.0)], None);
+    assert_eq!(
+        segs.iter().map(|s| s.road_class).collect::<Vec<_>>(),
+        [RoadClass::Primary, RoadClass::Secondary, RoadClass::Tertiary, RoadClass::Unclassified].map(Some),
+        "{segs:?}"
+    );
+    assert!(segs.iter().all(|s| (s.len() - 200.0).abs() < 2.0), "{:?}", roads(&segs));
+}
+
+#[test]
+fn a_short_road_class_goes_to_its_longest_neighbour() {
+    // 12 m de `tertiary` (traversée d'un carrefour) entre deux petites routes, puis 10 m de piste
+    // cyclable absorbés : ni l'une ni l'autre ne coupe.
+    let net = Net::new()
+        .add(paved("residential"), &[(0.0, 0.0), (100.0, 0.0)])
+        .add(paved("tertiary"), &[(100.0, 0.0), (112.0, 0.0)])
+        .add(paved("unclassified"), &[(112.0, 0.0), (400.0, 0.0)])
+        .add(paved("cycleway"), &[(400.0, 0.0), (410.0, 0.0)])
+        .add(paved("unclassified"), &[(410.0, 0.0), (600.0, 0.0)]);
+    let (segs, _) = run(net, &[(0.0, 0.0), (600.0, 0.0)], None);
+    let classes: Vec<_> = segs.iter().map(|s| s.road_class).collect();
+    assert_eq!(classes, [Some(RoadClass::Residential), Some(RoadClass::Unclassified)], "{:?}", roads(&segs));
+}
+
+#[test]
+fn road_classes_never_move_the_surface() {
+    // 30 m de revêtu en deux classes de 15 m, entre deux pistes : trop courtes chacune, assez longues
+    // ensemble. Le revêtement reste, avec une seule classe.
+    let track = || with_surface("track", PavedGroup::Unpaved);
+    let net = Net::new()
+        .add(track(), &[(0.0, 0.0), (200.0, 0.0)])
+        .add(paved("residential"), &[(200.0, 0.0), (215.0, 0.0)])
+        .add(paved("unclassified"), &[(215.0, 0.0), (230.0, 0.0)])
+        .add(track(), &[(230.0, 0.0), (400.0, 0.0)]);
+    let (segs, _) = run(net, &[(0.0, 0.0), (400.0, 0.0)], None);
+    assert_eq!(segs.len(), 3, "{segs:?}");
+    assert_eq!((segs[0].road_class, segs[2].road_class), (None, None));
+    assert!(segs[1].road_class.is_some() && segs[1].surface_class == SurfaceClass::Paved);
+    assert!((segs[1].len() - 30.0).abs() < 2.0, "{:?}", roads(&segs));
+}
+
+/// Un ouvrage heuristique posé sur deux classes de route reste un seul segment, de la classe qui le
+/// couvre le plus ; la route au sol, elle, se coupe.
+#[test]
+fn a_structure_is_never_split_by_road_class() {
+    let net = Net::new()
+        .add(paved("secondary"), &[(0.0, 0.0), (240.0, 0.0)])
+        .add(paved("tertiary"), &[(240.0, 0.0), (500.0, 0.0)]);
+    let (_, out) = run(net, &[(0.0, 0.0), (500.0, 0.0)], None);
+    let route = prepare(&[at(0.0, 0.0), at(500.0, 0.0)], 5.0);
+    let verdict = StructureVerdict {
+        target: GroupRef::Heuristic(0),
+        kind: StructureKind::Bridge,
+        from_m: 200.0,
+        to_m: 320.0,
+        passage: None,
+        source: StructureSource::Heuristic,
+    };
+    let segs = build_segments(&out.runs, &out.classes, &[verdict], &route, 20.0);
+    let got: Vec<_> = segs.iter().map(|s| (s.structure, s.road_class)).collect();
+    assert_eq!(
+        got,
+        [
+            (StructureClass::Ground, Some(RoadClass::Secondary)),
+            (StructureClass::Bridge, Some(RoadClass::Tertiary)),
+            (StructureClass::Ground, Some(RoadClass::Tertiary)),
+        ],
+        "{segs:?}"
+    );
 }
 
 #[test]
@@ -545,6 +636,7 @@ fn a_secondary_tagged_bicycle_no_stays_off_graph() {
     assert!(segs.iter().all(|s| !s.matched), "{segs:?}");
     let off = length_where(&segs, |s| s.off_graph && s.way_kind == WayKind::MajorRoad);
     assert!(off > 900.0, "{off} m hors graphe : {segs:?}");
+    assert!(segs.iter().filter(|s| s.off_graph).all(|s| s.road_class == Some(RoadClass::Secondary)));
 }
 
 #[test]
