@@ -125,7 +125,7 @@ pub fn sc_share_of(edges: &[ParsedEdge]) -> Option<ScShare> {
         }
     }
     (total > 0.0).then(|| ScShare {
-        unpaved: (classed > 0.0).then(|| unpaved / classed),
+        unpaved: (classed > 0.0).then_some(unpaved / classed),
         mixed: (total - classed) / total,
     })
 }

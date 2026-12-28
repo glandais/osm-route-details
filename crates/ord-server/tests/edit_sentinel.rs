@@ -117,7 +117,7 @@ async fn an_edit_leaves_no_coordinate_document_key_or_team_in_logs_or_metrics() 
     hooks.corrupt_routes.store(false, std::sync::atomic::Ordering::Relaxed);
 
     let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
-    let rendered = metrics.render();
+    let rendered = without_measured_seconds(&metrics.render());
     assert!(logs.contains("route edit"), "ligne de synthèse d'une retouche");
     assert!(logs.contains("edited route rejected by the independent checker"), "ligne d'un tronçon refusé");
     for m in [

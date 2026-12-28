@@ -62,8 +62,8 @@ pub fn shape(pts: &[Pt]) -> Shape {
         vertices: vertices(pts, 0.05),
         vertices_10: vertices(pts, 0.10),
         vertices_legacy: vertices_legacy(pts, 0.05),
-        detour_far: (r_over_d > 0.0).then(|| far_pos / r_over_d),
-        sinuosity_10: (perimeter > 0.0).then(|| l / perimeter),
+        detour_far: (r_over_d > 0.0).then_some(far_pos / r_over_d),
+        sinuosity_10: (perimeter > 0.0).then_some(l / perimeter),
     }
 }
 

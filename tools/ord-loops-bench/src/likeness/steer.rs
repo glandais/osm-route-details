@@ -89,7 +89,7 @@ pub fn disc_offroad(gf: &MappedGraph, req: &Request, radius_m: f64) -> Option<(f
             }
         }
     }
-    (total_dm > 0.0).then(|| (off_dm / total_dm, total_dm / 10_000.0))
+    (total_dm > 0.0).then_some((off_dm / total_dm, total_dm / 10_000.0))
 }
 
 #[cfg(test)]

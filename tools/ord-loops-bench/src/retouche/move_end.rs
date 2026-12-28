@@ -266,8 +266,8 @@ fn record(
     line.gen_ms = out.us / 1000.0;
     let mk = |pk: &MoveEndPick| variant(p, env, pk, valid[pk.seam], trial.pt);
     line.best = Some(mk(&out.best));
-    line.keep_all = out.keep_all.as_ref().map(&mk);
-    line.nearest = out.nearest.as_ref().map(&mk);
+    line.keep_all = out.keep_all.as_ref().map(mk);
+    line.nearest = out.nearest.as_ref().map(mk);
 
     // Les contrôles de la variante `best`.
     let t0 = Instant::now();
@@ -279,7 +279,7 @@ fn record(
     let req_seg = control::seg_request(proto, node_latlon(gf, seam.seam.node), Some(eprime), pick.raccord_m);
     let rep = env.ctl.checker.check(&req_seg, &pick.raccord);
     line.c1 = control::codes_of(&rep).into_iter().map(String::from).collect();
-    line.team_share = (rep.length_m > 0.0).then(|| rep.team_m / rep.length_m);
+    line.team_share = (rep.length_m > 0.0).then_some(rep.team_m / rep.length_m);
     let sp = control::splice(p, seam.seam.join, None, &new, seam.seam.node, None);
     let c2 = control::c2(&env.ctl, cache, p, &sp, seam.seam.join, None, proto);
     line.c2 = c2.new_codes.iter().map(|c| (*c).to_string()).collect();

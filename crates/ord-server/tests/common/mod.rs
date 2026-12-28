@@ -145,3 +145,18 @@ pub fn assert_problem(reply: &Reply, status: StatusCode, code: &str) -> Value {
     assert_eq!(body["instance"].as_str(), request_id, "instance = X-Request-Id");
     body
 }
+
+/// Un rendu Prometheus sans la **valeur** des sommes de durées (`…_seconds_sum`), dont les noms et les étiquettes restent :
+/// une durée mesurée tombe parfois sur les décimales d'une coordonnée (« 1.528349815 » pour 1,528°), sans fuite.
+pub fn without_measured_seconds(rendered: &str) -> String {
+    rendered
+        .lines()
+        .map(|l| match l.rsplit_once(' ') {
+            Some((series, _)) if series.split('{').next().is_some_and(|n| n.ends_with("_seconds_sum")) => {
+                series
+            }
+            _ => l,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}

@@ -293,7 +293,7 @@ fn team_rows(d: &Done, cursor: f64) -> Vec<TeamRow> {
     }
     by.into_iter()
         .map(|(team, (loops, firsts, hit))| {
-            let o1 = (firsts > 0).then(|| hit as f64 / firsts as f64);
+            let o1 = (firsts > 0).then_some(hit as f64 / firsts as f64);
             TeamRow {
                 variant: d.variant.name.clone(),
                 team: team.to_string(),
