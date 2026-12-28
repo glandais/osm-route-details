@@ -131,17 +131,24 @@ struct Matched {
     counts: Vec<u16>,
     stats: ord_graph_match::DepositStats,
     learn: Option<LearnSet>,
+    /// Ce qu'a coûté l'appariement : sa durée, et les cellules de l'index construites (une cellule évincée puis
+    /// redemandée compte deux fois). `None` : index entier.
+    seconds: f64,
+    cells_built: Option<u64>,
 }
 
 impl Worker {
     /// Consomme les lignes jusqu'à `Finish`, apparie et agrège : l'index et le dépôt sont lâchés avant de rendre.
     fn matching(&self, mut rx: mpsc::Receiver<Msg>) -> Result<Matched, Option<Problem>> {
+        let started = Instant::now();
         let r = &self.ready;
         let gf = r.engine.base();
         let cell;
         let full;
+        let mut cells: Option<&CellIndex<'_>> = None;
         let idx: &dyn Near = if let Some(wide) = &r.cell_wide {
             cell = CellIndex::with_wide(gf, r.cfg.deposit.index_cache_mb * 1024 * 1024, Arc::clone(wide));
+            cells = Some(&cell);
             &cell
         } else {
             full = SegIndex::build(gf);
@@ -209,14 +216,21 @@ impl Worker {
             return Err(Some(over_budget()));
         }
         let (edges, counts, stats, learn) = dep.finish_learn();
-        Ok(Matched { edges, counts, stats, learn })
+        Ok(Matched {
+            edges,
+            counts,
+            stats,
+            learn,
+            seconds: started.elapsed().as_secs_f64(),
+            cells_built: cells.map(CellIndex::built),
+        })
     }
 
     /// Apparie, puis écrit la surcouche et, s'il y a lieu, le profil de goût.
     fn run(mut self, rx: mpsc::Receiver<Msg>) -> Result<DepositReportV1, Option<Problem>> {
         let r = Arc::clone(&self.ready);
         let gf = r.engine.base();
-        let Matched { edges, counts, stats, learn } = self.matching(rx)?;
+        let Matched { edges, counts, stats, learn, seconds, cells_built } = self.matching(rx)?;
         let over_budget = || Problem::new(ProblemCode::Timeout, "deposit budget exceeded");
         // L'appariement est fini : la place de dépôt est rendue. La phase de profil, longue, n'y reste pas (l'autre
         // environnement y déposerait à la même heure).
@@ -283,6 +297,8 @@ impl Worker {
             km_counted = meta.team_km,
             memo_hits = stats.memo_hits,
             memo_misses = stats.memo_misses,
+            match_seconds = r3(seconds),
+            cells_built,
             bytes = stored,
             "overlay deposited"
         );

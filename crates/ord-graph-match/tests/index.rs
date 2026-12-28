@@ -75,6 +75,56 @@ fn cell_index_equals_the_full_index_on_a_grid_of_points() {
     assert!(compared > 4_000 && non_empty > 500, "{compared} comparaisons, {non_empty} non vides");
 }
 
+/// Des arêtes de 20 m à 30 km dans tous les sens, coudées ou non, à trois latitudes dont une au sud : une voisine ne
+/// décode que ses arêtes de bordure, et aucune de celles qui touchent la cellule ne manque.
+#[test]
+fn cell_index_equals_the_full_index_for_edges_of_every_length_and_heading() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = MemSource::default();
+    let mut rng = ord_graph::util::SplitMix64(23);
+    let mut next = 1i64;
+    let spots = [(47.0, -1.8), (-33.0, 151.0), (69.5, 19.0)];
+    for (lat0, lon0) in spots {
+        let m_lon = M_LAT * f64::to_radians(lat0).cos();
+        for w in 0..1_500 {
+            let max = [200, 2_000, 30_000][w % 3];
+            let len_m = 20.0 + rng.below(max) as f64;
+            let a = rng.below(360) as f64 * std::f64::consts::PI / 180.0;
+            let p = (rng.below(40_000) as f64, rng.below(40_000) as f64);
+            let bend = if w % 2 == 0 { 0.3 * len_m } else { 0.0 };
+            let refs = [next, next + 1, next + 2];
+            for (k, id) in refs.iter().enumerate() {
+                let (f, side) = (k as f64 / 2.0, if k == 1 { bend } else { 0.0 });
+                let (n, e) =
+                    (p.0 + f * len_m * a.cos() - side * a.sin(), p.1 + f * len_m * a.sin() + side * a.cos());
+                s.node(*id, lat0 + n / M_LAT, lon0 + e / m_lon);
+            }
+            next += 3;
+            s.way(1_000_000 + next, &refs, &[("highway", "residential")]);
+        }
+    }
+    let mut data = build_graph(&mut s, &BuildOptions { zoom: 11 }, "test", &mut |_| {}).unwrap();
+    let path = dir.path().join("g.ordg");
+    write_graph(&path, &mut data, "test", 1_700_000_000).unwrap();
+    let gf = MappedGraph::open_mmap(&path).unwrap();
+    let full = SegIndex::build(&gf);
+    let cell = CellIndex::new(&gf, 64 << 20);
+    let mut non_empty = 0usize;
+    for (lat0, lon0) in spots {
+        let m_lon = M_LAT * f64::to_radians(lat0).cos();
+        for _ in 0..4_000 {
+            let (n, e) = (rng.below(50_000) as f64 - 5_000.0, rng.below(50_000) as f64 - 5_000.0);
+            let (lat, lon) = (lat0 + n / M_LAT, lon0 + e / m_lon);
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            full.near(lat, lon, 300.0, &mut a);
+            cell.near(lat, lon, 300.0, &mut b);
+            non_empty += usize::from(!a.is_empty());
+            assert_eq!(sorted(a), sorted(b), "({lat}, {lon})");
+        }
+    }
+    assert!(cell.built() > 30 && non_empty > 3_000, "{} cellules, {non_empty} non vides", cell.built());
+}
+
 #[test]
 fn cell_index_is_bounded_by_its_cap_and_rebuilds_what_it_evicted() {
     let dir = tempfile::tempdir().unwrap();

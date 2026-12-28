@@ -8,7 +8,7 @@
 //! région (l'outil : 402 Mio mesurés pour la région, 0,4 s à 16 fils), et [`CellIndex`], construit **par cellule, à la
 //! demande**, borné en mémoire (le service : lot 3a §4). Les deux rendent exactement les mêmes `Hit`.
 
-use ord_graph::grid::{tile_of_e7, tile_origin_deg, wide_threshold_dm};
+use ord_graph::grid::{tile_of_e7, tile_origin_deg, tile_rect_e7, wide_threshold_dm};
 use ord_graph::mmap::MappedGraph;
 use rayon::prelude::*;
 use rstar::primitives::{GeomWithData, Line};
@@ -246,6 +246,60 @@ impl WideEdge {
     }
 }
 
+/// Ce qui décide, sans décoder sa géométrie, si une arête peut toucher une cellule : le rectangle de la cellule, et la
+/// position d'un bout. Aucun point d'une arête n'est plus loin de son bout que sa longueur, donc la boîte d'aucun de ses
+/// segments non plus. Large par construction : une marge couvre l'arrondi de `len_dm` et la sphère du calcul.
+struct Reach {
+    lat: (f64, f64),
+    lon: (f64, f64),
+    /// Degrés E7 par mètre, en latitude et (à la latitude de la rangée voisine la plus haute) en longitude.
+    per_m: (f64, f64),
+}
+
+impl Reach {
+    fn of(x: u32, y: u32, zoom: u8) -> Self {
+        let (lat_lo, lat_hi, lon_lo, lon_hi) = tile_rect_e7(x, y, zoom);
+        let (lat_lo, lat_hi) = (f64::from(lat_lo), f64::from(lat_hi));
+        // Un bout est dans une voisine, et l'arête n'en sort pas de plus d'une tuile : une hauteur de tuile de plus.
+        let top = (lat_hi.abs().max(lat_lo.abs()) * 1e-7 + 2.0 * (lat_hi - lat_lo) * 1e-7).min(89.0);
+        let lat_per_m = 1e7 / M_PER_DEG;
+        Self {
+            lat: (lat_lo, lat_hi),
+            lon: (f64::from(lon_lo), f64::from(lon_hi)),
+            per_m: (lat_per_m, lat_per_m / top.to_radians().cos()),
+        }
+    }
+
+    /// Si la boîte du segment `p`-`q` touche la cellule, quand le rectangle suffit à le dire ; `None` au bord, à quelques
+    /// centimètres près : aux tuiles ([`segment_tiles`]) de trancher. Évite quatre projections par segment.
+    fn segment(&self, p: (i32, i32), q: (i32, i32)) -> Option<bool> {
+        const EDGE_E7: f64 = 4.0;
+        let (lat, lon) = ((f64::from(p.0), f64::from(q.0)), (f64::from(p.1), f64::from(q.1)));
+        let (south, north) = (lat.0.min(lat.1), lat.0.max(lat.1));
+        let (west, east) = (lon.0.min(lon.1), lon.0.max(lon.1));
+        if north < self.lat.0 - EDGE_E7
+            || south > self.lat.1 + EDGE_E7
+            || east < self.lon.0 - EDGE_E7
+            || west > self.lon.1 + EDGE_E7
+        {
+            return Some(false);
+        }
+        // Un coin de la boîte strictement dans la cellule suffit.
+        let within = |v: f64, r: (f64, f64)| v > r.0 + EDGE_E7 && v < r.1 - EDGE_E7;
+        (within(north, self.lat) && within(west, self.lon)).then_some(true)
+    }
+
+    fn touches(&self, p: (i32, i32), len_dm: u32) -> bool {
+        let m = f64::from(len_dm) * 0.1 * 1.01 + 2.0;
+        let (lat, lon) = (f64::from(p.0), f64::from(p.1));
+        let (dlat, dlon) = (m * self.per_m.0, m * self.per_m.1);
+        lat + dlat >= self.lat.0
+            && lat - dlat <= self.lat.1
+            && lon + dlon >= self.lon.0
+            && lon - dlon <= self.lon.1
+    }
+}
+
 /// Index par cellule construit à la demande, borné par `cap_bytes` (éviction de la cellule la moins récente).
 ///
 /// Une cellule est construite depuis ses 9 voisines du graphe en gardant les segments dont la boîte la touche.
@@ -362,17 +416,32 @@ impl<'g> CellIndex<'g> {
 
     fn build_cell(&self, x: u32, y: u32) -> CellTree {
         let frame = CellFrame::of(x, y, self.zoom);
+        let reach = Reach::of(x, y, self.zoom);
         let mut segs: Vec<Seg> = Vec::new();
         for nx in x.saturating_sub(1)..=x + 1 {
             for ny in y.saturating_sub(1)..=y + 1 {
                 let Some(ci) = self.gf.find_cell(nx, ny) else { continue };
                 let info = self.gf.cell_info(ci);
+                let cv = self.gf.cell(ci);
                 for k in 0..info.n_edges {
                     let edge = info.first_edge + k;
+                    // Une voisine n'apporte que ses arêtes de bordure : les autres ne sont pas décodées.
+                    if (nx, ny) != (x, y) {
+                        let a = self.gf.edge_ends(edge).0;
+                        let local = a.wrapping_sub(info.first_node);
+                        let p =
+                            if local < info.n_nodes { cv.node(local as usize) } else { self.gf.node_pos(a) };
+                        if !reach.touches(p, cv.owned(k as usize).len_dm) {
+                            continue;
+                        }
+                    }
                     let pts = edge_points_e7(self.gf, edge);
                     for w in pts.windows(2) {
-                        let ((x0, y0), (x1, y1)) = segment_tiles(w[0], w[1], self.zoom);
-                        if (x0..=x1).contains(&x) && (y0..=y1).contains(&y) {
+                        let inside = reach.segment(w[0], w[1]).unwrap_or_else(|| {
+                            let ((x0, y0), (x1, y1)) = segment_tiles(w[0], w[1], self.zoom);
+                            (x0..=x1).contains(&x) && (y0..=y1).contains(&y)
+                        });
+                        if inside {
                             let p = frame.xy(f64::from(w[0].0) * 1e-7, f64::from(w[0].1) * 1e-7);
                             let q = frame.xy(f64::from(w[1].0) * 1e-7, f64::from(w[1].1) * 1e-7);
                             segs.push(GeomWithData::new(Line::new(p, q), edge));

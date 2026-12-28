@@ -3,6 +3,17 @@
 Ce fichier commence à la version 1.10.0 (lot 4, 3b). Pour les versions antérieures, voir les notes de conception sous
 `docs/design/technique/` (`ord-loops-lot2.md` à `ord-loops-lot6*.md`) et l'historique git.
 
+## 1.21.1 (API 1.20)
+
+Dépôt d'une équipe au territoire étendu (ledger Pédalons `API-351`) : une équipe de 429 traces et 45 500 km prenait 883 s sur
+les 900 du budget, presque tout dans l'appariement. **Aucun changement de contrat ni de résultat.**
+
+- `CellIndex` ne décode plus que les arêtes de bordure des huit cellules voisines : la longueur d'une arête et la position
+  d'un bout suffisent à écarter les autres. Un segment franchement dans la cellule, ou franchement dehors, ne passe plus par
+  la projection des tuiles. Sur un graphe synthétique dense (7 000 à 15 000 arêtes par cellule) : 33 ms par cellule construite
+  au lieu de 114. L'index du recalage d'un parcours retouché en profite aussi.
+- La ligne « overlay deposited » porte `match_seconds` et `cells_built`.
+
 ## 1.21.0 (API 1.20)
 
 Classe de route par segment (ledger Pédalons `OPS-103`) : Pédalons distingue, sur l'asphalte, les routes selon le trafic à
