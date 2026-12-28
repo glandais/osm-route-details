@@ -607,7 +607,7 @@ fn mean_j(segs: &[Seg], by: &ByVariant<'_>, ride: &str, half: char, variant: &st
             }
         }
     }
-    (n > 0).then(|| s / n as f64)
+    (n > 0).then_some(s / n as f64)
 }
 
 /// Un groupe d'agrégat : type, bande (`None` : toutes), moitié, variante.

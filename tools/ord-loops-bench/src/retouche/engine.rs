@@ -269,7 +269,7 @@ fn record(
     let req_seg = control::seg_request(proto, node_latlon(gf, seam.node), Some(eprime), best.new.length_m);
     let rep = env.ctl.checker.check(&req_seg, &best.new);
     line.c1 = control::codes_of(&rep).into_iter().map(String::from).collect();
-    line.team_share = (rep.length_m > 0.0).then(|| rep.team_m / rep.length_m);
+    line.team_share = (rep.length_m > 0.0).then_some(rep.team_m / rep.length_m);
     let sp = control::splice(p, seam.join, None, &new, seam.node, None);
     let c2 = control::c2(&env.ctl, cache, p, &sp, seam.join, None, proto);
     line.c2 = c2.new_codes.iter().map(|c| (*c).to_string()).collect();
@@ -435,7 +435,7 @@ pub fn play_request(
                 kept_share: r.kept_m / r.length_m.max(1.0),
                 changed_m: changed,
                 new_len_m: r.new.length_m,
-                team_share: (rep.length_m > 0.0).then(|| rep.team_m / rep.length_m),
+                team_share: (rep.length_m > 0.0).then_some(rep.team_m / rep.length_m),
                 angle_in_deg: angle_in,
                 angle_out_deg: angle_out,
                 family: 0,

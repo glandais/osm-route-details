@@ -158,7 +158,7 @@ pub struct ShareRow {
 pub(super) fn share_cell(d: &Done, g: &[(&LoopRec, Option<&GenRoute>)]) -> ShareCell {
     let firsts: Vec<&GenRoute> = g.iter().filter_map(|(_, r)| *r).collect();
     let n = firsts.len();
-    let part = |k: usize| (n > 0).then(|| k as f64 / n as f64);
+    let part = |k: usize| (n > 0).then_some(k as f64 / n as f64);
     let v2 = firsts.iter().filter(|r| r.m.vertices_10 == 2).count();
     let tri = |t: bool| firsts.iter().filter(move |r| (r.family == "Triangle") == t);
     let tri_n = tri(true).count();

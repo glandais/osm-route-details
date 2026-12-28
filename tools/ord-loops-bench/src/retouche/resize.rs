@@ -340,7 +340,7 @@ pub fn play_request(
                 kept_share: c.kept_share,
                 changed_m: changed,
                 new_len_m: c.new_len,
-                team_share: (rep.length_m > 0.0).then(|| rep.team_m / rep.length_m),
+                team_share: (rep.length_m > 0.0).then_some(rep.team_m / rep.length_m),
                 angle_in_deg: angle_in,
                 angle_out_deg: angle_out,
                 family: w.family,
