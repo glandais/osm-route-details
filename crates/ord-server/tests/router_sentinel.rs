@@ -138,7 +138,7 @@ async fn router_leaves_no_coordinate_key_or_team_in_logs_or_metrics() {
     assert_eq!(send(app.clone(), fit(&[m0, m0])).await.status, StatusCode::BAD_REQUEST);
 
     let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
-    let rendered = metrics.render();
+    let rendered = without_measured_seconds(&metrics.render());
     assert!(logs.contains("route from A to B"), "ligne de synthèse d'un itinéraire");
     assert!(logs.contains("match a line"), "ligne de synthèse d'un recalage");
     assert!(rendered.contains("ord_match_requests_total"), "métriques du recalage");

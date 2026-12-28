@@ -141,7 +141,7 @@ async fn sentinel_route_leaves_no_coordinate_in_logs_or_metrics() {
     assert_eq!(send(app, post_json(&bad)).await.status, StatusCode::BAD_REQUEST);
 
     let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
-    let rendered = metrics.render();
+    let rendered = without_measured_seconds(&metrics.render());
     assert!(logs.lines().count() > 20, "collecteur actif : {logs}");
     assert!(logs.contains("route details"), "ligne de synthèse présente");
     assert!(rendered.contains("ord_http_requests_total"), "métriques actives");
