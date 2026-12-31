@@ -46,7 +46,7 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 async-trait = "0.1"
 axum = "0.8"
 clap = { version = "4", features = ["derive"] }
-figment = { version = "0.10", features = ["toml", "env"] }
+figment = { version = "0.11", features = ["toml", "env"] }
 flate2 = "1"
 http-body-util = "0.1"
 metrics = "0.25"
